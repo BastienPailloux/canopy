@@ -25,7 +25,7 @@
     "@xterm/xterm": "^6.0.0",
     "chokidar": "^6.0.0",
     "electron-updater": "^6.8.11",
-    "monaco-editor": "^0.57.0",
+    "monaco-editor": "^0.58.0",
     "node-pty": "1.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
