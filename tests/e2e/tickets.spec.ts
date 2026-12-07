@@ -70,6 +70,10 @@ test('create and edit a ticket', async () => {
   await page.getByRole('button', { name: 'Mes tickets', exact: true }).click()
   const group = page.getByRole('rowgroup', { name: 'Backlog' })
   await expect(group.getByTestId('ticket-REP-1')).toContainText('Ajouter la recherche')
+  // The status heading sits in a full-width row, so table navigation does not skip it.
+  const head = group.getByRole('row').first().getByRole('cell')
+  await expect(head).toHaveAttribute('aria-colspan', '5')
+  await expect(head.getByRole('heading', { name: /Backlog/ })).toBeVisible()
 
   await expect.poll(async () => readFile(ticketFile(), 'utf8').catch(() => '')).toContain('Écrire le test')
   const text = await readFile(ticketFile(), 'utf8')
@@ -109,6 +113,8 @@ test('launch into a new worktree', async () => {
   await nav('Tickets').click()
   await expect(page.getByRole('rowgroup', { name: 'En cours' }).getByTestId('ticket-REP-1')).toBeVisible()
   await expect(page.getByTestId('ticket-REP-1').getByRole('button', { name: 'feat/corriger-le-bug' })).toBeVisible()
+  // A long branch is cut to fit its column: its full name stays in the tooltip.
+  await expect(page.getByTestId('ticket-REP-1').getByRole('button', { name: 'feat/corriger-le-bug' })).toHaveAttribute('title', /feat\/corriger-le-bug/)
 })
 
 test('launch into an existing worktree with uncommitted changes', async () => {
@@ -198,4 +204,91 @@ test('missing parent', async () => {
   await nav('Tickets').click()
   await page.getByTestId('ticket-REP-1').click()
   await expect(page.locator('p.parent-line')).toHaveText('TKT-999 (introuvable)')
+})
+
+test('sort tickets by menu and by column header', async () => {
+  await launch()
+  for (const [title, priority] of [['Bravo', 'low'], ['Alpha', 'urgent'], ['Charlie', 'none']] as const) {
+    await page.evaluate(([r, t, p]) => window.canopy.createTicket(r, {
+      title: t, description: '', status: 'backlog', priority: p, labels: [], subtasks: []
+    }), [repo.path, title, priority] as const)
+  }
+  await nav('Tickets').click()
+  const order = (): Promise<(string | null)[]> => page.locator('.ticket-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
+  await expect(page.getByTestId('ticket-REP-3')).toBeVisible()
+  await expect.poll(order).toEqual(['ticket-REP-2', 'ticket-REP-1', 'ticket-REP-3'])
+
+  await page.getByLabel('Trier par').selectOption('title')
+  await expect.poll(order).toEqual(['ticket-REP-2', 'ticket-REP-1', 'ticket-REP-3'])
+  await page.getByRole('button', { name: 'Passer en ordre décroissant' }).click()
+  await expect(page.getByRole('button', { name: 'Passer en ordre croissant' })).toBeVisible()
+  await expect.poll(order).toEqual(['ticket-REP-3', 'ticket-REP-1', 'ticket-REP-2'])
+
+  // Headers and rows form one table, so that a screen reader ties each cell to its column.
+  const table = page.getByRole('table', { name: 'Tickets' })
+  await expect(table.getByTestId('ticket-REP-1')).toBeVisible()
+  await expect(page.getByTestId('ticket-REP-1').getByRole('cell').first()).toHaveAttribute('title', 'REP-1')
+  const idHeader = table.getByRole('columnheader', { name: /Identifiant/ })
+  await idHeader.getByRole('button').click()
+  await expect.poll(order).toEqual(['ticket-REP-1', 'ticket-REP-2', 'ticket-REP-3'])
+  await expect(idHeader).toHaveAttribute('aria-sort', 'ascending')
+  await idHeader.getByRole('button').click()
+  await expect.poll(order).toEqual(['ticket-REP-3', 'ticket-REP-2', 'ticket-REP-1'])
+  await expect(idHeader).toHaveAttribute('aria-sort', 'descending')
+  await expect(page.getByLabel('Trier par')).toHaveValue('id')
+
+  await closeApp(app)
+  await launch()
+  await nav('Tickets').click()
+  await expect(page.getByTestId('ticket-REP-3')).toBeVisible()
+  await expect.poll(order).toEqual(['ticket-REP-3', 'ticket-REP-2', 'ticket-REP-1'])
+})
+
+test('search tickets with cmd+F, without Linear', async () => {
+  await launch()
+  await page.evaluate((r) => window.canopy.createTicket(r, {
+    title: 'Corriger le login', description: '', status: 'backlog', priority: 'none', labels: ['auth'], subtasks: []
+  }), repo.path)
+  await newTicket('Page d’accueil')
+  await nav('Tickets').click()
+  await expect(page.getByTestId('ticket-REP-2')).toBeVisible()
+
+  const search = page.getByLabel('Rechercher un ticket')
+  await page.keyboard.press('Meta+f')
+  await expect(search).toBeFocused()
+  await page.keyboard.type('accueil')
+  await expect(page.getByTestId('ticket-REP-2')).toBeVisible()
+  await expect(page.getByTestId('ticket-REP-1')).toHaveCount(0)
+
+  await search.fill('AUTH')
+  await expect(page.getByTestId('ticket-REP-1')).toBeVisible()
+  await expect(page.getByTestId('ticket-REP-2')).toHaveCount(0)
+
+  // A hit in « Terminé » shows without opening that collapsed group by hand.
+  await page.evaluate((r) => window.canopy.createTicket(r, {
+    title: 'Ancien bug auth', description: '', status: 'done', priority: 'none', labels: [], subtasks: []
+  }), repo.path)
+  await expect(page.getByTestId('ticket-REP-3')).toBeVisible()
+  await expect(page.getByRole('rowgroup', { name: 'Terminé' }).getByRole('row').first().getByRole('cell').getByRole('button', { name: /Terminé/ })).toBeVisible()
+  await search.fill('')
+  await expect(page.getByTestId('ticket-REP-3')).toHaveCount(0)
+  await search.fill('AUTH')
+
+  // The query survives opening a ticket and coming back.
+  await page.getByTestId('ticket-REP-1').click()
+  await page.getByRole('button', { name: /Retour/ }).first().click()
+  await expect(search).toHaveValue('AUTH')
+  await expect(page.getByTestId('ticket-REP-2')).toHaveCount(0)
+
+  await search.focus()
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveValue('')
+  await expect(page.getByTestId('ticket-REP-2')).toBeVisible()
+  await expect(page.getByTestId('ticket-REP-1')).toBeVisible()
+
+  await search.blur()
+  await app.evaluate(({ Menu }) => { Menu.getApplicationMenu()?.getMenuItemById('shortcut:new-ticket')?.click() })
+  await expect(page.locator('[aria-modal="true"]')).toBeVisible()
+  await page.keyboard.press('Meta+f')
+  await expect(search).not.toBeFocused()
 })

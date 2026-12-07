@@ -8,7 +8,7 @@ interface Row { keys: string; label: string }
 const GROUPS: { title: string; ids: ShortcutId[]; extra?: Row[] }[] = [
   { title: 'Écrans', ids: ['view-sessions', 'view-code', 'view-tickets', 'view-mockups', 'view-deps', 'code-focus'] },
   { title: 'Worktrees et sessions', ids: ['worktree-next', 'worktree-previous', 'new-worktree', 'new-session'], extra: [{ keys: '⌘W', label: "Fermer l'onglet" }] },
-  { title: 'Tickets', ids: ['new-ticket'] },
+  { title: 'Tickets', ids: ['new-ticket'], extra: [{ keys: '⌘F', label: 'Rechercher un ticket (Tickets)' }] },
   {
     title: 'Saisie et recherche',
     ids: ['dictation', 'capture-screenshot', 'capture-recording'],

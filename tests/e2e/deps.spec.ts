@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { createAppLog } from '../helpers/appLog'
 import { closeApp } from '../helpers/closeApp'
 import { createRepo, type TestRepo } from '../helpers/repo'
 
@@ -22,6 +23,7 @@ let clean: TestRepo
 let userData: string
 let app: ElectronApplication | undefined
 let page: Page
+const appLog = createAppLog()
 
 /** Commits package.json + a v3 lockfile on main and pushes them: the check reads origin's base branch. */
 async function addLockfile(repo: TestRepo): Promise<void> {
@@ -39,6 +41,7 @@ async function launch(recent: string[]): Promise<void> {
   delete env.ELECTRON_RUN_AS_NODE
   app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env })
   page = await app.firstWindow()
+  await appLog.watch(app, page)
   await expect(page.getByTestId('worktree').first()).toBeVisible({ timeout: 20_000 })
 }
 
@@ -49,7 +52,8 @@ test.beforeEach(async () => {
   userData = await mkdtemp(join(tmpdir(), 'canopy-e2e-'))
 })
 
-test.afterEach(async () => {
+test.afterEach(async ({}, info) => {
+  await appLog.attachOnFailure(info)
   if (app) await closeApp(app).catch(() => undefined)
   app = undefined
   await withDeps.cleanup()

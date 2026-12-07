@@ -268,21 +268,47 @@ function isResumable(tab: SessionTab): boolean {
   return tab.sessionId !== undefined && (tab.resumable || tab.transcript.items.some((i) => i.kind === 'assistant' || i.kind === 'tool'))
 }
 
+type EarlyEvent = { kind: 'message'; e: SessionEvents['message'] } | { kind: 'state'; e: SessionEvents['state'] }
+
+/**
+ * Events of processes no tab knows yet, kept while a start is in flight: the main process emits as
+ * soon as the session runs, which can reach the renderer before the `startSession` result does.
+ */
+const early = new Map<string, EarlyEvent[]>()
+let starting = 0
+
+/** Keeps the event while a start may still claim its process. */
+function keepEarly(localId: string, event: EarlyEvent): void {
+  if (starting > 0) early.set(localId, [...(early.get(localId) ?? []), event])
+}
+
 async function launch(tab: SessionTab, content: UserContent): Promise<void> {
-  const localId = await window.canopy.startSession(tab.cwd, {
-    content,
-    mode: tab.mode,
-    ...(tab.model ? { model: tab.model } : {}),
-    ...(isResumable(tab) ? { resumeId: tab.sessionId } : {})
-  })
-  if (!tabOf(tab.id)) {
-    // Closed during the start: nothing else would ever stop this process.
-    await window.canopy.stopSession(localId).catch(() => undefined)
-    return
+  starting++
+  try {
+    const localId = await window.canopy.startSession(tab.cwd, {
+      content,
+      mode: tab.mode,
+      ...(tab.model ? { model: tab.model } : {}),
+      ...(isResumable(tab) ? { resumeId: tab.sessionId } : {})
+    })
+    const missed = early.get(localId) ?? []
+    early.delete(localId)
+    if (!tabOf(tab.id)) {
+      // Closed during the start: nothing else would ever stop this process.
+      await window.canopy.stopSession(localId).catch(() => undefined)
+      return
+    }
+    patchTab(tab.id, { localId })
+    for (const m of missed) {
+      if (m.kind === 'message') onMessage(m.e)
+      else onState(m.e)
+    }
+    refreshCommands({ id: tab.id, localId })
+    refreshModels({ id: tab.id, localId })
+  } finally {
+    // No start left to claim them: what remains belongs to no tab, as before.
+    if (--starting === 0) early.clear()
   }
-  patchTab(tab.id, { localId })
-  refreshCommands({ id: tab.id, localId })
-  refreshModels({ id: tab.id, localId })
 }
 
 /** The config may have changed since the last check, and `start` is the last word. False if the user then refused. */
@@ -584,9 +610,13 @@ export function modeFrom(msg: SessionEvents['message']['msg']): PermissionMode |
   return msg.permissionMode === 'bypassPermissions' ? undefined : msg.permissionMode
 }
 
-function onMessage({ localId, msg }: SessionEvents['message']): void {
+function onMessage(e: SessionEvents['message']): void {
+  const { localId, msg } = e
   const tab = tabOfProcess(localId)
-  if (!tab) return
+  if (!tab) {
+    keepEarly(localId, { kind: 'message', e })
+    return
+  }
   const mode = modeFrom(msg)
   patchTab(tab.id, (t) => ({
     transcript: reduceTranscript(t.transcript, msg),
@@ -594,9 +624,13 @@ function onMessage({ localId, msg }: SessionEvents['message']): void {
   }))
 }
 
-function onState({ localId, state, sessionId, error }: SessionEvents['state']): void {
+function onState(e: SessionEvents['state']): void {
+  const { localId, state, sessionId, error } = e
   const tab = tabOfProcess(localId)
-  if (!tab) return
+  if (!tab) {
+    keepEarly(localId, { kind: 'state', e })
+    return
+  }
   const ended = state === 'stopped' || state === 'error'
   patchTab(tab.id, (t) => ({
     state,

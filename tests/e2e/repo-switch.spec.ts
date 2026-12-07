@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createAppLog } from '../helpers/appLog'
 import { closeApp } from '../helpers/closeApp'
 import { createRepo, type TestRepo } from '../helpers/repo'
 
@@ -10,6 +11,7 @@ let b: TestRepo
 let userData: string
 let app: ElectronApplication
 let page: Page
+const appLog = createAppLog()
 
 test.beforeEach(async () => {
   a = await createRepo({ dirName: 'repo-a' })
@@ -20,10 +22,12 @@ test.beforeEach(async () => {
   delete env.ELECTRON_RUN_AS_NODE
   app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env })
   page = await app.firstWindow()
+  await appLog.watch(app, page)
   await expect(page.getByTestId('worktree')).toHaveCount(1, { timeout: 20_000 })
 })
 
-test.afterEach(async () => {
+test.afterEach(async ({}, info) => {
+  await appLog.attachOnFailure(info)
   await closeApp(app).catch(() => undefined)
   await a.cleanup()
   await b.cleanup()
