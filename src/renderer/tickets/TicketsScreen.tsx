@@ -284,21 +284,26 @@ export function TicketsScreen(): React.JSX.Element {
                 const open = !done || doneOpen || filters.query.trim() !== ''
                 return (
                   <section key={g.status} className="ticket-group" role="rowgroup" aria-label={STATUS_LABEL[g.status]}>
-                    {done
-                      ? (
-                        <button className="group-head toggle" aria-expanded={open} onClick={() => setDoneOpen(!doneOpen)}>
-                          <span className="chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
-                          <StatusIcon status={g.status} />
-                          <span className="name">{STATUS_LABEL[g.status]} · {g.rows.length}</span>
-                        </button>
-                      )
-                      : (
-                        <h3 className="group-head">
-                          <StatusIcon status={g.status} />
-                          <span className="name">{STATUS_LABEL[g.status]}</span>
-                          <span className="n">{g.rows.length}</span>
-                        </h3>
-                      )}
+                    {/* A rowgroup may only hold rows: the heading gets a full-width row so table navigation reaches it. */}
+                    <div role="row">
+                      <div role="cell" aria-colspan={5}>
+                        {done
+                          ? (
+                            <button className="group-head toggle" aria-expanded={open} onClick={() => setDoneOpen(!doneOpen)}>
+                              <span className="chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                              <StatusIcon status={g.status} />
+                              <span className="name">{STATUS_LABEL[g.status]} · {g.rows.length}</span>
+                            </button>
+                          )
+                          : (
+                            <h3 className="group-head">
+                              <StatusIcon status={g.status} />
+                              <span className="name">{STATUS_LABEL[g.status]}</span>
+                              <span className="n">{g.rows.length}</span>
+                            </h3>
+                          )}
+                      </div>
+                    </div>
                     {open && g.rows.map((r) => {
                       const link = r.source === 'linear' ? links[r.id] : tickets.find((t) => t.id === r.id)
                       return (

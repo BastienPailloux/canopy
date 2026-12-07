@@ -70,6 +70,10 @@ test('create and edit a ticket', async () => {
   await page.getByRole('button', { name: 'Mes tickets', exact: true }).click()
   const group = page.getByRole('rowgroup', { name: 'Backlog' })
   await expect(group.getByTestId('ticket-REP-1')).toContainText('Ajouter la recherche')
+  // The status heading sits in a full-width row, so table navigation does not skip it.
+  const head = group.getByRole('row').first().getByRole('cell')
+  await expect(head).toHaveAttribute('aria-colspan', '5')
+  await expect(head.getByRole('heading', { name: /Backlog/ })).toBeVisible()
 
   await expect.poll(async () => readFile(ticketFile(), 'utf8').catch(() => '')).toContain('Écrire le test')
   const text = await readFile(ticketFile(), 'utf8')
@@ -265,6 +269,7 @@ test('search tickets with cmd+F, without Linear', async () => {
     title: 'Ancien bug auth', description: '', status: 'done', priority: 'none', labels: [], subtasks: []
   }), repo.path)
   await expect(page.getByTestId('ticket-REP-3')).toBeVisible()
+  await expect(page.getByRole('rowgroup', { name: 'Terminé' }).getByRole('row').first().getByRole('cell').getByRole('button', { name: /Terminé/ })).toBeVisible()
   await search.fill('')
   await expect(page.getByTestId('ticket-REP-3')).toHaveCount(0)
   await search.fill('AUTH')
