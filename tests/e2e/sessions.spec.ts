@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createAppLog } from '../helpers/appLog'
 import { closeApp } from '../helpers/closeApp'
 import { createRepo, type TestRepo } from '../helpers/repo'
 
@@ -11,6 +12,7 @@ let userData: string
 let app: ElectronApplication
 let page: Page
 let featPath: string
+const appLog = createAppLog()
 
 const GIT_ENV = {
   ...process.env,
@@ -26,6 +28,7 @@ async function launch(trusted: boolean): Promise<void> {
   delete env.ELECTRON_RUN_AS_NODE
   app = await electron.launch({ args: ['.', `--user-data-dir=${userData}`], env })
   page = await app.firstWindow()
+  await appLog.watch(app, page)
   await expect(page.getByTestId('worktree')).toHaveCount(2, { timeout: 20_000 })
   if (trusted) {
     await page.evaluate(async (r) => window.canopy.trustRepo(r, (await window.canopy.repoTrust(r)).configHash), repo.path)
@@ -41,7 +44,8 @@ test.beforeEach(async () => {
   await mkdir(userData, { recursive: true })
 })
 
-test.afterEach(async () => {
+test.afterEach(async ({}, info) => {
+  await appLog.attachOnFailure(info)
   await closeApp(app)
   await repo.cleanup()
   await rm(userData, { recursive: true, force: true })
