@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { PRIORITIES, PRIORITY_LABEL, STATUS_LABEL, parseTicketKey, type Ticket, type TicketStatus } from '../../shared/tickets'
 import type { BaseRef, Worktree } from '../../shared/types'
 import { useApp } from '../store'
@@ -174,6 +174,19 @@ export function TicketsScreen(): React.JSX.Element {
   const [filters, setFilters] = useState<Filters>({ status: 'all', source: 'all', priority: 'all', query: '' })
   const [doneOpen, setDoneOpen] = useState(false)
   const [sort, setSort] = useState<Sort>(preferredSort)
+  const searchRef = useRef<HTMLInputElement>(null)
+  // Only while this screen is mounted, and not from the menu: a menu ⌘F would take it from Monaco in Code.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'f')) return
+      if (document.querySelector('[aria-modal="true"]')) return
+      e.preventDefault()
+      searchRef.current?.focus()
+      searchRef.current?.select()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const chooseSort = (s: Sort): void => { setSort(s); rememberSort(s) }
   // Read once per render: the dates only need to know the current year.
   const now = new Date()
@@ -187,7 +200,7 @@ export function TicketsScreen(): React.JSX.Element {
   // Without a connection the screen is the local one: no Linear row, whatever a stale cache holds.
   const kept = useMemo(() => new Set(list.kept ?? []), [list.kept])
   const all = useMemo(() => mergeRows(entries, linear ? list.issues : [], pendingIds, kept), [entries, linear, list.issues, pendingIds, kept])
-  const rows = filterRows(all, linear ? filters : { ...filters, source: 'all', priority: 'all', query: '' })
+  const rows = filterRows(all, linear ? filters : { ...filters, source: 'all', priority: 'all' })
   const groups = groupRows(sortRows(rows, sort))
   const count = (f: Filter): number => (f === 'all' ? all.filter((r) => r.status !== 'done').length : all.filter((r) => r.status === f).length)
   const parsed = selectedKey ? parseTicketKey(selectedKey) : null
@@ -218,23 +231,24 @@ export function TicketsScreen(): React.JSX.Element {
             ))}
           </div>
           <div className="filters-2">
-          {linear && (
-            <div className="filters-linear" data-testid="linear-filters">
-              <div className="segmented" role="group" aria-label="Source">
-                {(['all', 'linear', 'local'] as const).map((s) => (
-                  <button key={s} aria-pressed={filters.source === s} onClick={() => set({ source: s })}>
-                    {s === 'all' ? 'Toutes sources' : s === 'linear' ? 'Linear' : 'Local'}
-                  </button>
-                ))}
+            {linear && (
+              <div className="filters-linear" data-testid="linear-filters">
+                <div className="segmented" role="group" aria-label="Source">
+                  {(['all', 'linear', 'local'] as const).map((s) => (
+                    <button key={s} aria-pressed={filters.source === s} onClick={() => set({ source: s })}>
+                      {s === 'all' ? 'Toutes sources' : s === 'linear' ? 'Linear' : 'Local'}
+                    </button>
+                  ))}
+                </div>
+                <select aria-label="Priorité" value={filters.priority} onChange={(e) => set({ priority: e.target.value as Filters['priority'] })}>
+                  <option value="all">Priorité : toutes</option>
+                  {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+                </select>
               </div>
-              <select aria-label="Priorité" value={filters.priority} onChange={(e) => set({ priority: e.target.value as Filters['priority'] })}>
-                <option value="all">Priorité : toutes</option>
-                {PRIORITIES.map((p) => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
-              </select>
-              <input type="search" className="ticket-search" placeholder="Rechercher…" aria-label="Rechercher un ticket" value={filters.query}
-                onChange={(e) => set({ query: e.target.value })} />
-            </div>
-          )}
+            )}
+            <input ref={searchRef} type="search" className="ticket-search" placeholder="Rechercher…  ⌘F" aria-label="Rechercher un ticket" value={filters.query}
+              onChange={(e) => set({ query: e.target.value })}
+              onKeyDown={(e) => { if (e.key === 'Escape') set({ query: '' }) }} />
             <div className="sort-control">
               <select aria-label="Trier par" value={sort.key} onChange={(e) => { const key = e.target.value as SortKey; chooseSort({ key, dir: defaultDir(key) }) }}>
                 {SORT_KEYS.map((k) => <option key={k} value={k}>Trier par : {SORT_LABEL[k]}</option>)}

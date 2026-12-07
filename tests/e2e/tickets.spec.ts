@@ -232,3 +232,35 @@ test('sort tickets by menu and by column header', async () => {
   await expect(page.getByTestId('ticket-REP-3')).toBeVisible()
   await expect.poll(order).toEqual(['ticket-REP-3', 'ticket-REP-2', 'ticket-REP-1'])
 })
+
+test('search tickets with cmd+F, without Linear', async () => {
+  await launch()
+  await page.evaluate((r) => window.canopy.createTicket(r, {
+    title: 'Corriger le login', description: '', status: 'backlog', priority: 'none', labels: ['auth'], subtasks: []
+  }), repo.path)
+  await newTicket('Page d’accueil')
+  await nav('Tickets').click()
+  await expect(page.getByTestId('ticket-REP-2')).toBeVisible()
+
+  const search = page.getByLabel('Rechercher un ticket')
+  await page.keyboard.press('Meta+f')
+  await expect(search).toBeFocused()
+  await page.keyboard.type('accueil')
+  await expect(page.getByTestId('ticket-REP-2')).toBeVisible()
+  await expect(page.getByTestId('ticket-REP-1')).toHaveCount(0)
+
+  await search.fill('AUTH')
+  await expect(page.getByTestId('ticket-REP-1')).toBeVisible()
+  await expect(page.getByTestId('ticket-REP-2')).toHaveCount(0)
+
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveValue('')
+  await expect(page.getByTestId('ticket-REP-2')).toBeVisible()
+  await expect(page.getByTestId('ticket-REP-1')).toBeVisible()
+
+  await search.blur()
+  await app.evaluate(({ Menu }) => { Menu.getApplicationMenu()?.getMenuItemById('shortcut:new-ticket')?.click() })
+  await expect(page.locator('[aria-modal="true"]')).toBeVisible()
+  await page.keyboard.press('Meta+f')
+  await expect(search).not.toBeFocused()
+})
