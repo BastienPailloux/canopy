@@ -55,6 +55,8 @@ export function connectTickets(): () => void {
     current = repo
     seq++
     useTickets.setState({ repo, entries: [], error: null, loaded: false })
+    // A search typed in another repo would empty this one's list without a word.
+    useTicketFilters.setState(NO_FILTERS)
     if (!repo) return
     void load(repo)
     // A change between that read and the watch starting would be missed: read again once it watches.

@@ -103,6 +103,16 @@ describe('sortRows', () => {
     const mixed = mergeRows([local('B-1'), local('A-10'), local('X'), local('A-9')], [], new Set())
     expect(sortRows(mixed, { key: 'id', dir: 'asc' }).map((r) => r.id)).toEqual(['A-9', 'A-10', 'B-1', 'X'])
   })
+  it('the id order stays total with digits in a prefix and ids without a number', () => {
+    const odd = mergeRows([local('X10-1'), local('X5'), local('X2-1')], [], new Set())
+    const asc = sortRows(odd, { key: 'id', dir: 'asc' }).map((r) => r.id)
+    expect(asc).toEqual(['X2-1', 'X5', 'X10-1'])
+    expect(sortRows([...odd].reverse(), { key: 'id', dir: 'asc' }).map((r) => r.id)).toEqual(asc)
+  })
+  it('title compares numbers inside titles numerically', () => {
+    const steps = mergeRows([local('S-1', 'Étape 10'), local('S-2', 'Étape 2')], [], new Set())
+    expect(sortRows(steps, { key: 'title', dir: 'asc' }).map((r) => r.title)).toEqual(['Étape 2', 'Étape 10'])
+  })
   it('does not mutate its input', () => {
     const before = rows.map((r) => r.id)
     sortRows(rows, DEFAULT_SORT)
@@ -124,9 +134,10 @@ describe('defaultDir', () => {
 })
 
 describe('shortDate', () => {
-  const now = new Date('2026-12-07T10:00:00Z')
-  it('same year: day and short month', () => expect(shortDate('2026-12-07T09:00:00Z', now)).toBe('7 déc.'))
-  it('other year: with the year', () => expect(shortDate('2025-03-02T09:00:00Z', now)).toBe('2 mars 2025'))
+  // Local dates: the expected text does not depend on the machine's time zone.
+  const now = new Date(2026, 11, 7, 12)
+  it('same year: day and short month', () => expect(shortDate(new Date(2026, 11, 7, 9).toISOString(), now)).toBe('7 déc.'))
+  it('other year: with the year', () => expect(shortDate(new Date(2025, 2, 2, 9).toISOString(), now)).toBe('2 mars 2025'))
   it('empty or invalid: empty string', () => {
     expect(shortDate('', now)).toBe('')
     expect(shortDate('nope', now)).toBe('')

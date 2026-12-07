@@ -98,8 +98,8 @@ function Row(props: {
         e.preventDefault()
         props.onOpen()
       }}>
-      <span className="ticket-id mono">{row.id}</span>
-      <span className="ticket-main">
+      <span role="cell" className="ticket-id mono" title={row.id}>{row.id}</span>
+      <span role="cell" className="ticket-main">
         <span className="ticket-text">
           <span className="ticket-title" title={row.title}>{row.title}</span>
           {row.parent && <span className="ticket-parent mono" title={`Sous-ticket de ${row.parent}`}>↳ {row.parent}</span>}
@@ -109,9 +109,9 @@ function Row(props: {
         {row.pending && <span className="pending-mark" title="Modifications pas encore envoyées à Linear">non envoyé</span>}
         {props.badge && <span className="source-badge" data-source={row.source}>{row.source === 'linear' ? 'Linear' : 'Local'}</span>}
       </span>
-      <span className="ticket-priority">{row.priority !== 'none' ? PRIORITY_LABEL[row.priority] : ''}</span>
-      <span className="ticket-updated" title={fullDate(row.updated)}>{shortDate(row.updated, props.now)}</span>
-      <span className="ticket-action">
+      <span role="cell" className="ticket-priority">{row.priority !== 'none' ? PRIORITY_LABEL[row.priority] : ''}</span>
+      <span role="cell" className="ticket-updated" title={fullDate(row.updated)}>{shortDate(row.updated, props.now)}</span>
+      <span role="cell" className="ticket-action">
       {linked
         ? (
           <button className="branch-link mono" title={`${props.branch}\nOuvrir ${linked.path} dans Sessions`}
@@ -200,8 +200,9 @@ export function TicketsScreen(): React.JSX.Element {
   // Without a connection the screen is the local one: no Linear row, whatever a stale cache holds.
   const kept = useMemo(() => new Set(list.kept ?? []), [list.kept])
   const all = useMemo(() => mergeRows(entries, linear ? list.issues : [], pendingIds, kept), [entries, linear, list.issues, pendingIds, kept])
-  const rows = filterRows(all, linear ? filters : { ...filters, source: 'all', priority: 'all' })
-  const groups = groupRows(sortRows(rows, sort))
+  const groups = useMemo(
+    () => groupRows(sortRows(filterRows(all, linear ? filters : { ...filters, source: 'all', priority: 'all' }), sort)),
+    [all, linear, filters, sort])
   const count = (f: Filter): number => (f === 'all' ? all.filter((r) => r.status !== 'done').length : all.filter((r) => r.status === f).length)
   const parsed = selectedKey ? parseTicketKey(selectedKey) : null
   const selected = parsed?.source === 'local' ? tickets.find((t) => t.id === parsed.id) ?? null : null
@@ -253,13 +254,13 @@ export function TicketsScreen(): React.JSX.Element {
               <select aria-label="Trier par" value={sort.key} onChange={(e) => { const key = e.target.value as SortKey; chooseSort({ key, dir: defaultDir(key) }) }}>
                 {SORT_KEYS.map((k) => <option key={k} value={k}>Trier par : {SORT_LABEL[k]}</option>)}
               </select>
-              <button className="sort-dir" aria-label={sort.dir === 'asc' ? 'Ordre croissant' : 'Ordre décroissant'} title="Inverser l’ordre"
+              <button className="sort-dir" aria-label={sort.dir === 'asc' ? 'Passer en ordre décroissant' : 'Passer en ordre croissant'}
+                title={sort.dir === 'asc' ? 'Ordre croissant — cliquer pour inverser' : 'Ordre décroissant — cliquer pour inverser'}
                 onClick={() => chooseSort({ ...sort, dir: sort.dir === 'asc' ? 'desc' : 'asc' })}>{sort.dir === 'asc' ? '↑' : '↓'}</button>
             </div>
           </div>
         </div>
         <div className="tickets-list">
-          {groups.length > 0 && <ColumnHeaders sort={sort} onSort={chooseSort} />}
           {error && <p className="tickets-error" role="alert">Lecture des tickets impossible : {error}</p>}
           {unreadable.map((u) => (
             <p key={u.file} className="ticket-unreadable" role="status" title={u.error}>Fichier illisible : {u.file}</p>
@@ -274,39 +275,45 @@ export function TicketsScreen(): React.JSX.Element {
           {loaded && groups.length === 0 && !error && (
             <p className="tickets-empty">{all.length === 0 ? 'Aucun ticket pour l’instant.' : 'Aucun ticket dans ce filtre.'}</p>
           )}
-          {groups.map((g) => {
-            const done = g.status === 'done'
-            const open = !done || doneOpen
-            return (
-              <section key={g.status} className="ticket-group" role="rowgroup" aria-label={STATUS_LABEL[g.status]}>
-                {done
-                  ? (
-                    <button className="group-head toggle" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}>
-                      <span className="chevron" aria-hidden="true">{doneOpen ? '▾' : '▸'}</span>
-                      <StatusIcon status={g.status} />
-                      <span className="name">{STATUS_LABEL[g.status]} · {g.rows.length}</span>
-                    </button>
-                  )
-                  : (
-                    <h3 className="group-head">
-                      <StatusIcon status={g.status} />
-                      <span className="name">{STATUS_LABEL[g.status]}</span>
-                      <span className="n">{g.rows.length}</span>
-                    </h3>
-                  )}
-                {open && g.rows.map((r) => {
-                  const link = r.source === 'linear' ? links[r.id] : tickets.find((t) => t.id === r.id)
-                  return (
-                    <Row key={r.key} row={r} now={now} badge={linear} branch={link?.branch} selected={r.key === selectedKey}
-                      linked={link ? linkedWorktree(link, refs) : null}
-                      onOpen={() => { app.setSelectedTicket(r.key); setFocusReq(null); app.setOpenTicket(r.key) }}
-                      onLaunch={() => { app.setSelectedTicket(r.key); setFocusReq((q) => ({ id: r.key, seq: (q?.seq ?? 0) + 1 })) }}
-                      onOpenLinked={openLinked} />
-                  )
-                })}
-              </section>
-            )
-          })}
+          {groups.length > 0 && (
+            <div role="table" aria-label="Tickets" className="ticket-table">
+              <ColumnHeaders sort={sort} onSort={chooseSort} />
+              {groups.map((g) => {
+                const done = g.status === 'done'
+                // A search hit must show: a collapsed group would hide it behind a count.
+                const open = !done || doneOpen || filters.query.trim() !== ''
+                return (
+                  <section key={g.status} className="ticket-group" role="rowgroup" aria-label={STATUS_LABEL[g.status]}>
+                    {done
+                      ? (
+                        <button className="group-head toggle" aria-expanded={open} onClick={() => setDoneOpen(!doneOpen)}>
+                          <span className="chevron" aria-hidden="true">{open ? '▾' : '▸'}</span>
+                          <StatusIcon status={g.status} />
+                          <span className="name">{STATUS_LABEL[g.status]} · {g.rows.length}</span>
+                        </button>
+                      )
+                      : (
+                        <h3 className="group-head">
+                          <StatusIcon status={g.status} />
+                          <span className="name">{STATUS_LABEL[g.status]}</span>
+                          <span className="n">{g.rows.length}</span>
+                        </h3>
+                      )}
+                    {open && g.rows.map((r) => {
+                      const link = r.source === 'linear' ? links[r.id] : tickets.find((t) => t.id === r.id)
+                      return (
+                        <Row key={r.key} row={r} now={now} badge={linear} branch={link?.branch} selected={r.key === selectedKey}
+                          linked={link ? linkedWorktree(link, refs) : null}
+                          onOpen={() => { app.setSelectedTicket(r.key); setFocusReq(null); app.setOpenTicket(r.key) }}
+                          onLaunch={() => { app.setSelectedTicket(r.key); setFocusReq((q) => ({ id: r.key, seq: (q?.seq ?? 0) + 1 })) }}
+                          onOpenLinked={openLinked} />
+                      )
+                    })}
+                  </section>
+                )
+              })}
+            </div>
+          )}
         </div>
       </div>
       <aside className="launch-panel" aria-label="Lancement">

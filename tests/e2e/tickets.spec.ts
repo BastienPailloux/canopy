@@ -216,10 +216,15 @@ test('sort tickets by menu and by column header', async () => {
 
   await page.getByLabel('Trier par').selectOption('title')
   await expect.poll(order).toEqual(['ticket-REP-2', 'ticket-REP-1', 'ticket-REP-3'])
-  await page.getByRole('button', { name: 'Ordre croissant' }).click()
+  await page.getByRole('button', { name: 'Passer en ordre décroissant' }).click()
+  await expect(page.getByRole('button', { name: 'Passer en ordre croissant' })).toBeVisible()
   await expect.poll(order).toEqual(['ticket-REP-3', 'ticket-REP-1', 'ticket-REP-2'])
 
-  const idHeader = page.getByRole('columnheader', { name: /Identifiant/ })
+  // Headers and rows form one table, so that a screen reader ties each cell to its column.
+  const table = page.getByRole('table', { name: 'Tickets' })
+  await expect(table.getByTestId('ticket-REP-1')).toBeVisible()
+  await expect(page.getByTestId('ticket-REP-1').getByRole('cell').first()).toHaveAttribute('title', 'REP-1')
+  const idHeader = table.getByRole('columnheader', { name: /Identifiant/ })
   await idHeader.getByRole('button').click()
   await expect.poll(order).toEqual(['ticket-REP-1', 'ticket-REP-2', 'ticket-REP-3'])
   await expect(idHeader).toHaveAttribute('aria-sort', 'ascending')
@@ -254,6 +259,15 @@ test('search tickets with cmd+F, without Linear', async () => {
   await search.fill('AUTH')
   await expect(page.getByTestId('ticket-REP-1')).toBeVisible()
   await expect(page.getByTestId('ticket-REP-2')).toHaveCount(0)
+
+  // A hit in « Terminé » shows without opening that collapsed group by hand.
+  await page.evaluate((r) => window.canopy.createTicket(r, {
+    title: 'Ancien bug auth', description: '', status: 'done', priority: 'none', labels: [], subtasks: []
+  }), repo.path)
+  await expect(page.getByTestId('ticket-REP-3')).toBeVisible()
+  await search.fill('')
+  await expect(page.getByTestId('ticket-REP-3')).toHaveCount(0)
+  await search.fill('AUTH')
 
   // The query survives opening a ticket and coming back.
   await page.getByTestId('ticket-REP-1').click()

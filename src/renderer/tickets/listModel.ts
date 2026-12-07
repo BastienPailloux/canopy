@@ -78,13 +78,12 @@ export function defaultDir(key: SortKey): Sort['dir'] {
 
 const PRIORITY_RANK: Record<TicketPriority, number> = { low: 0, medium: 1, high: 2, urgent: 3, none: NaN }
 
-/** `CAN-2` before `CAN-10`; ids of another shape still get a total order. */
-function compareIds(a: string, b: string): number {
-  const ma = /^(.*)-(\d+)$/.exec(a)
-  const mb = /^(.*)-(\d+)$/.exec(b)
-  if (ma && mb) return ma[1].localeCompare(mb[1], 'fr') || Number(ma[2]) - Number(mb[2]) || a.localeCompare(b)
-  return a.localeCompare(b, 'fr', { numeric: true })
-}
+const collator = new Intl.Collator('fr', { numeric: true })
+
+/** `CAN-2` before `CAN-10`. One collation for every id shape, so the order stays total (a comparator mixing two is not). */
+const compareIds = (a: string, b: string): number => collator.compare(a, b)
+
+const titleCollator = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' })
 
 /** Ascending numbers, missing ones (NaN) last whatever the direction, like Linear's « No priority ». */
 function compareNumbers(a: number, b: number, dir: Sort['dir']): number {
@@ -100,7 +99,7 @@ function compareBy(a: Row, b: Row, sort: Sort): number {
     case 'updated': return compareNumbers(Date.parse(a.updated), Date.parse(b.updated), sort.dir)
     case 'id': return sort.dir === 'asc' ? compareIds(a.id, b.id) : compareIds(b.id, a.id)
     case 'title': {
-      const c = a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' })
+      const c = titleCollator.compare(a.title, b.title)
       return sort.dir === 'asc' ? c : -c
     }
   }
@@ -111,13 +110,16 @@ export function sortRows(rows: Row[], sort: Sort): Row[] {
   return [...rows].sort((a, b) => compareBy(a, b, sort) || compareIds(a.id, b.id))
 }
 
+// Built once: shortDate runs for every row on every render.
+const dayMonth = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' })
+const dayMonthYear = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' })
+
 /** `7 déc.` this year, `2 mars 2025` otherwise; empty when the date is unknown. */
 export function shortDate(iso: string, now: Date): string {
   const t = Date.parse(iso)
   if (Number.isNaN(t)) return ''
   const d = new Date(t)
-  const year = d.getFullYear() !== now.getFullYear()
-  return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) }).format(d)
+  return (d.getFullYear() === now.getFullYear() ? dayMonth : dayMonthYear).format(d)
 }
 
 export function groupRows(rows: Row[]): { status: TicketStatus; rows: Row[] }[] {
