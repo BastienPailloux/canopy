@@ -14,6 +14,8 @@ export interface Row {
   pending: boolean
   /** Local id of the parent ticket. */
   parent?: string
+  /** ISO date of the last change, empty when unknown. */
+  updated: string
 }
 
 export interface Filters {
@@ -34,7 +36,7 @@ export function mergeRows(local: TicketListEntry[], linear: LinearIssue[], pendi
   for (const e of local) {
     if (e.kind !== 'ticket') continue
     const t = e.ticket
-    rows.push({ key: ticketKey('local', t.id), source: 'local', id: t.id, title: t.title, status: t.status, priority: t.priority, labels: t.labels, pending: false, ...(t.parent ? { parent: t.parent } : {}) })
+    rows.push({ key: ticketKey('local', t.id), source: 'local', id: t.id, title: t.title, status: t.status, priority: t.priority, labels: t.labels, pending: false, updated: t.updated, ...(t.parent ? { parent: t.parent } : {}) })
   }
   for (const i of linear) {
     const status = listGroup(i.status, kept.has(i.id) || pendingIds.has(i.id))
@@ -42,7 +44,7 @@ export function mergeRows(local: TicketListEntry[], linear: LinearIssue[], pendi
     rows.push({
       key: ticketKey('linear', i.id), source: 'linear', id: i.id, title: i.title, status,
       ...(i.status.name !== STATUS_LABEL[status] ? { statusName: i.status.name } : {}),
-      priority: i.priority, labels: i.labels, pending: pendingIds.has(i.id)
+      priority: i.priority, labels: i.labels, pending: pendingIds.has(i.id), updated: i.updatedAt
     })
   }
   return rows
@@ -56,7 +58,66 @@ export function filterRows(rows: Row[], f: Filters): Row[] {
     (f.status === 'all' || r.status === f.status) &&
     (f.source === 'all' || r.source === f.source) &&
     (f.priority === 'all' || r.priority === f.priority) &&
-    (!q || fold(r.title).includes(q) || fold(r.id).includes(q)))
+    (!q || fold(r.title).includes(q) || fold(r.id).includes(q) || r.labels.some((l) => fold(l).includes(q))))
+}
+
+export type SortKey = 'priority' | 'updated' | 'id' | 'title'
+
+export interface Sort { key: SortKey; dir: 'asc' | 'desc' }
+
+export const SORT_KEYS: SortKey[] = ['priority', 'updated', 'id', 'title']
+
+export const SORT_LABEL: Record<SortKey, string> = { priority: 'Priorité', updated: 'Mise à jour', id: 'Identifiant', title: 'Titre' }
+
+export const DEFAULT_SORT: Sort = { key: 'priority', dir: 'desc' }
+
+/** The direction a newly chosen column starts in: what matters most first. */
+export function defaultDir(key: SortKey): Sort['dir'] {
+  return key === 'priority' || key === 'updated' ? 'desc' : 'asc'
+}
+
+const PRIORITY_RANK: Record<TicketPriority, number> = { low: 0, medium: 1, high: 2, urgent: 3, none: NaN }
+
+/** `CAN-2` before `CAN-10`; ids of another shape still get a total order. */
+function compareIds(a: string, b: string): number {
+  const ma = /^(.*)-(\d+)$/.exec(a)
+  const mb = /^(.*)-(\d+)$/.exec(b)
+  if (ma && mb) return ma[1].localeCompare(mb[1], 'fr') || Number(ma[2]) - Number(mb[2]) || a.localeCompare(b)
+  return a.localeCompare(b, 'fr', { numeric: true })
+}
+
+/** Ascending numbers, missing ones (NaN) last whatever the direction, like Linear's « No priority ». */
+function compareNumbers(a: number, b: number, dir: Sort['dir']): number {
+  const na = Number.isNaN(a)
+  const nb = Number.isNaN(b)
+  if (na || nb) return na === nb ? 0 : na ? 1 : -1
+  return dir === 'asc' ? a - b : b - a
+}
+
+function compareBy(a: Row, b: Row, sort: Sort): number {
+  switch (sort.key) {
+    case 'priority': return compareNumbers(PRIORITY_RANK[a.priority], PRIORITY_RANK[b.priority], sort.dir)
+    case 'updated': return compareNumbers(Date.parse(a.updated), Date.parse(b.updated), sort.dir)
+    case 'id': return sort.dir === 'asc' ? compareIds(a.id, b.id) : compareIds(b.id, a.id)
+    case 'title': {
+      const c = a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' })
+      return sort.dir === 'asc' ? c : -c
+    }
+  }
+}
+
+/** A new sorted list; ties break by id so a Linear refresh never reshuffles equal rows. */
+export function sortRows(rows: Row[], sort: Sort): Row[] {
+  return [...rows].sort((a, b) => compareBy(a, b, sort) || compareIds(a.id, b.id))
+}
+
+/** `7 déc.` this year, `2 mars 2025` otherwise; empty when the date is unknown. */
+export function shortDate(iso: string, now: Date): string {
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return ''
+  const d = new Date(t)
+  const year = d.getFullYear() !== now.getFullYear()
+  return new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) }).format(d)
 }
 
 export function groupRows(rows: Row[]): { status: TicketStatus; rows: Row[] }[] {

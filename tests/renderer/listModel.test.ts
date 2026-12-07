@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { Ticket, TicketListEntry } from '../../src/shared/tickets'
 import { listGroup, type LinearIssue, type LinearListState } from '../../src/shared/linear'
-import { filterRows, groupRows, mergeRows, syncLabel, type Filters } from '../../src/renderer/tickets/listModel'
+import { DEFAULT_SORT, defaultDir, filterRows, groupRows, mergeRows, shortDate, sortRows, syncLabel, type Filters, type Sort } from '../../src/renderer/tickets/listModel'
 
-const local = (id: string, title = id, priority: Ticket['priority'] = 'none', status: Ticket['status'] = 'todo'): TicketListEntry => ({
+const local = (id: string, title = id, priority: Ticket['priority'] = 'none', status: Ticket['status'] = 'todo', updated = '', labels: string[] = []): TicketListEntry => ({
   kind: 'ticket',
-  ticket: { id, title, description: '', status, priority, labels: [], subtasks: [], created: '', updated: '', archived: false } as Ticket
+  ticket: { id, title, description: '', status, priority, labels, subtasks: [], created: '', updated, archived: false } as Ticket
 })
-const issue = (id: string, name = 'En cours', type: LinearIssue['status']['type'] = 'started', title = id, priority: LinearIssue['priority'] = 'none'): LinearIssue => ({
+const issue = (id: string, name = 'En cours', type: LinearIssue['status']['type'] = 'started', title = id, priority: LinearIssue['priority'] = 'none', updatedAt = ''): LinearIssue => ({
   id, uuid: id, title, description: '', url: '', status: { id: null, name, type }, priority, labels: ['x'], assignee: null,
-  team: { id: 't', name: 'T' }, parentId: null, cycle: null, project: null, updatedAt: ''
+  team: { id: 't', name: 'T' }, parentId: null, cycle: null, project: null, updatedAt
 })
 const all: Filters = { status: 'all', source: 'all', priority: 'all', query: '' }
 
@@ -60,6 +60,76 @@ describe('groupRows', () => {
   it('follows STATUS_ORDER and drops empty groups', () => {
     const rows = mergeRows([local('A', 'A', 'none', 'done'), local('B', 'B', 'none', 'todo')], [issue('C')], new Set())
     expect(groupRows(rows).map((g) => g.status)).toEqual(['in_progress', 'todo', 'done'])
+  })
+})
+
+describe('mergeRows updated', () => {
+  it('takes ticket.updated and issue.updatedAt', () => {
+    const rows = mergeRows([local('L-1', 'L', 'none', 'todo', '2026-12-01T10:00:00Z')], [issue('A-1', 'En cours', 'started', 'A', 'none', '2026-12-02T10:00:00Z')], new Set())
+    expect(rows.map((r) => r.updated)).toEqual(['2026-12-01T10:00:00Z', '2026-12-02T10:00:00Z'])
+  })
+})
+
+describe('filterRows labels', () => {
+  const rows = mergeRows([local('L-1', 'Un', 'none', 'todo', '', ['Sécurité']), local('L-2', 'Deux')], [], new Set())
+  it('matches a label, ignoring case and accents', () => expect(filterRows(rows, { ...all, query: 'securite' }).map((r) => r.id)).toEqual(['L-1']))
+  it('no match', () => expect(filterRows(rows, { ...all, query: 'zzz' })).toEqual([]))
+})
+
+describe('sortRows', () => {
+  const rows = mergeRows([
+    local('REP-10', 'beta', 'low'), local('REP-2', 'Alpha', 'urgent'), local('REP-3', 'émile', 'none'), local('REP-1', 'delta', 'high')
+  ], [], new Set())
+  const ids = (s: Sort): string[] => sortRows(rows, s).map((r) => r.id)
+  it('priority desc: most urgent first, none last', () => expect(ids({ key: 'priority', dir: 'desc' })).toEqual(['REP-2', 'REP-1', 'REP-10', 'REP-3']))
+  it('priority asc: least urgent first, none still last', () => expect(ids({ key: 'priority', dir: 'asc' })).toEqual(['REP-10', 'REP-1', 'REP-2', 'REP-3']))
+  it('id compares the number numerically', () => expect(ids({ key: 'id', dir: 'asc' })).toEqual(['REP-1', 'REP-2', 'REP-3', 'REP-10']))
+  it('id desc', () => expect(ids({ key: 'id', dir: 'desc' })).toEqual(['REP-10', 'REP-3', 'REP-2', 'REP-1']))
+  it('title ignores case and accents', () => expect(ids({ key: 'title', dir: 'asc' })).toEqual(['REP-2', 'REP-10', 'REP-1', 'REP-3']))
+  it('ties break by id ascending whatever the direction', () => {
+    const same = mergeRows([local('A-3'), local('A-1'), local('A-2')], [], new Set())
+    expect(sortRows(same, { key: 'priority', dir: 'desc' }).map((r) => r.id)).toEqual(['A-1', 'A-2', 'A-3'])
+    expect(sortRows(same, { key: 'priority', dir: 'asc' }).map((r) => r.id)).toEqual(['A-1', 'A-2', 'A-3'])
+  })
+  it('updated: most recent first, empty or invalid dates last in both directions', () => {
+    const dated = mergeRows([
+      local('D-1', 'a', 'none', 'todo', '2026-12-01T10:00:00Z'), local('D-2', 'b', 'none', 'todo', ''),
+      local('D-3', 'c', 'none', 'todo', '2026-12-05T10:00:00Z'), local('D-4', 'd', 'none', 'todo', 'nope')
+    ], [], new Set())
+    expect(sortRows(dated, { key: 'updated', dir: 'desc' }).map((r) => r.id)).toEqual(['D-3', 'D-1', 'D-2', 'D-4'])
+    expect(sortRows(dated, { key: 'updated', dir: 'asc' }).map((r) => r.id)).toEqual(['D-1', 'D-3', 'D-2', 'D-4'])
+  })
+  it('mixed prefixes and ids without a number give a total order', () => {
+    const mixed = mergeRows([local('B-1'), local('A-10'), local('X'), local('A-9')], [], new Set())
+    expect(sortRows(mixed, { key: 'id', dir: 'asc' }).map((r) => r.id)).toEqual(['A-9', 'A-10', 'B-1', 'X'])
+  })
+  it('does not mutate its input', () => {
+    const before = rows.map((r) => r.id)
+    sortRows(rows, DEFAULT_SORT)
+    expect(rows.map((r) => r.id)).toEqual(before)
+  })
+  it('keeps the sorted order inside each group', () => {
+    const mixed = mergeRows([local('G-1', 'a', 'low', 'done'), local('G-2', 'b', 'urgent', 'todo'), local('G-3', 'c', 'high', 'done'), local('G-4', 'd', 'none', 'todo')], [], new Set())
+    expect(groupRows(sortRows(mixed, DEFAULT_SORT)).map((g) => [g.status, g.rows.map((r) => r.id)])).toEqual([['todo', ['G-2', 'G-4']], ['done', ['G-3', 'G-1']]])
+  })
+})
+
+describe('defaultDir', () => {
+  it('desc for priority and updated, asc for id and title', () => {
+    expect(defaultDir('priority')).toBe('desc')
+    expect(defaultDir('updated')).toBe('desc')
+    expect(defaultDir('id')).toBe('asc')
+    expect(defaultDir('title')).toBe('asc')
+  })
+})
+
+describe('shortDate', () => {
+  const now = new Date('2026-12-07T10:00:00Z')
+  it('same year: day and short month', () => expect(shortDate('2026-12-07T09:00:00Z', now)).toBe('7 déc.'))
+  it('other year: with the year', () => expect(shortDate('2025-03-02T09:00:00Z', now)).toBe('2 mars 2025'))
+  it('empty or invalid: empty string', () => {
+    expect(shortDate('', now)).toBe('')
+    expect(shortDate('nope', now)).toBe('')
   })
 })
 
