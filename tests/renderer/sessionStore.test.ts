@@ -562,3 +562,65 @@ describe('attachCapture', () => {
     expect(useSessions.getState().captureError).toBeNull()
   })
 })
+
+describe('events sent before the start returns', () => {
+  const ASSISTANT = { type: 'assistant', uuid: 'u1', session_id: 's1', parent_tool_use_id: null, message: { id: 'm1', content: [{ type: 'text', text: 'Réponse' }] } }
+  let handlers: Map<string, (payload: unknown) => void>
+  let stop: () => void
+
+  beforeEach(() => {
+    handlers = new Map()
+    const on = vi.fn((name: string, cb: (payload: unknown) => void) => { handlers.set(name, cb); return () => undefined })
+    vi.stubGlobal('window', { canopy: { ...api, on, pendingPermissions: async () => [] } as unknown as CanopyApi })
+    stop = connectSessions()
+  })
+
+  /** Sends `text` from a new tab and leaves `startSession` pending until `finish` is called. */
+  async function sendPending(text: string): Promise<{ id: string; sent: Promise<void>; finish: (localId: string) => void }> {
+    let finish!: (localId: string) => void
+    api.startSession.mockReturnValueOnce(new Promise((r) => { finish = r }))
+    const id = newTab(CWD)
+    setDraftText(id, text)
+    const sent = submit(id)
+    await vi.waitFor(() => expect(api.startSession).toHaveBeenCalled())
+    return { id, sent, finish }
+  }
+
+  it('reach the tab once it learns the localId, in order', async () => {
+    const { id, sent, finish } = await sendPending('bonjour')
+    // The main process emits as soon as the session runs: these can come before the invoke result.
+    handlers.get('session:state')?.({ localId: 'local-1', state: 'running', sessionId: 's1' })
+    handlers.get('session:message')?.({ localId: 'local-1', msg: ASSISTANT })
+    handlers.get('session:state')?.({ localId: 'local-1', state: 'idle', sessionId: 's1' })
+    finish('local-1')
+    await sent
+
+    const tab = useSessions.getState().tabs[id]
+    expect(tab).toMatchObject({ localId: 'local-1', state: 'idle', sessionId: 's1' })
+    expect(tab.transcript.items.find((i) => i.kind === 'assistant')).toMatchObject({ text: 'Réponse' })
+    stop()
+  })
+
+  it('are dropped when the tab closed during the start', async () => {
+    const { id, sent, finish } = await sendPending('bonjour')
+    handlers.get('session:message')?.({ localId: 'local-1', msg: ASSISTANT })
+    closeTab(id)
+    finish('local-1')
+    await sent
+    expect(api.stopSession).toHaveBeenCalledWith('local-1')
+
+    // A later tab given the same id by a fake must not inherit them.
+    const { id: next, sent: again, finish: done } = await sendPending('encore')
+    done('local-1')
+    await again
+    expect(useSessions.getState().tabs[next].transcript.items.some((i) => i.kind === 'assistant')).toBe(false)
+    stop()
+  })
+
+  it('of a process nobody is starting are ignored, as before', () => {
+    const id = newTab(CWD)
+    handlers.get('session:message')?.({ localId: 'gone', msg: ASSISTANT })
+    expect(useSessions.getState().tabs[id].transcript.items).toHaveLength(0)
+    stop()
+  })
+})
