@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Ticket, TicketListEntry, TicketStatus } from '../../src/shared/tickets'
-import { connectTickets, groupByStatus, openCount, useTickets } from '../../src/renderer/tickets/ticketStore'
+import { connectTickets, groupByStatus, openCount, useTicketFilters, useTickets } from '../../src/renderer/tickets/ticketStore'
+import { NO_FILTERS } from '../../src/renderer/tickets/listModel'
 import { useApp } from '../../src/renderer/store'
 
 const t = (id: string, status: TicketStatus): TicketListEntry => ({
@@ -68,6 +69,21 @@ describe('connectTickets', () => {
     calls.splice(0).forEach((c) => c.resolve(entries))
     await flush()
   }
+
+  it('a repo switch clears the filters and the search of the previous repo', async () => {
+    await start([t('A-1', 'todo')])
+    useTicketFilters.setState({ status: 'todo', query: 'login' })
+    useApp.setState({ repo: '/other' })
+    expect(useTicketFilters.getState()).toEqual(NO_FILTERS)
+  })
+
+  it('the filters stay while the repo does not change', async () => {
+    await start([t('A-1', 'todo')])
+    useTicketFilters.setState({ query: 'login' })
+    changed?.()
+    await flush()
+    expect(useTicketFilters.getState().query).toBe('login')
+  })
 
   it('is not loaded until the first read answers', async () => {
     useApp.setState({ repo: '/r' })
