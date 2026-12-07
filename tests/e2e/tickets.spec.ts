@@ -199,3 +199,36 @@ test('missing parent', async () => {
   await page.getByTestId('ticket-REP-1').click()
   await expect(page.locator('p.parent-line')).toHaveText('TKT-999 (introuvable)')
 })
+
+test('sort tickets by menu and by column header', async () => {
+  await launch()
+  for (const [title, priority] of [['Bravo', 'low'], ['Alpha', 'urgent'], ['Charlie', 'none']] as const) {
+    await page.evaluate(([r, t, p]) => window.canopy.createTicket(r, {
+      title: t, description: '', status: 'backlog', priority: p, labels: [], subtasks: []
+    }), [repo.path, title, priority] as const)
+  }
+  await nav('Tickets').click()
+  const order = (): Promise<(string | null)[]> => page.locator('.ticket-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))
+  await expect(page.getByTestId('ticket-REP-3')).toBeVisible()
+  await expect.poll(order).toEqual(['ticket-REP-2', 'ticket-REP-1', 'ticket-REP-3'])
+
+  await page.getByLabel('Trier par').selectOption('title')
+  await expect.poll(order).toEqual(['ticket-REP-2', 'ticket-REP-1', 'ticket-REP-3'])
+  await page.getByRole('button', { name: 'Ordre croissant' }).click()
+  await expect.poll(order).toEqual(['ticket-REP-3', 'ticket-REP-1', 'ticket-REP-2'])
+
+  const idHeader = page.getByRole('columnheader', { name: /Identifiant/ })
+  await idHeader.getByRole('button').click()
+  await expect.poll(order).toEqual(['ticket-REP-1', 'ticket-REP-2', 'ticket-REP-3'])
+  await expect(idHeader).toHaveAttribute('aria-sort', 'ascending')
+  await idHeader.getByRole('button').click()
+  await expect.poll(order).toEqual(['ticket-REP-3', 'ticket-REP-2', 'ticket-REP-1'])
+  await expect(idHeader).toHaveAttribute('aria-sort', 'descending')
+  await expect(page.getByLabel('Trier par')).toHaveValue('id')
+
+  await closeApp(app)
+  await launch()
+  await nav('Tickets').click()
+  await expect(page.getByTestId('ticket-REP-3')).toBeVisible()
+  await expect.poll(order).toEqual(['ticket-REP-3', 'ticket-REP-2', 'ticket-REP-1'])
+})

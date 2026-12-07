@@ -4,7 +4,8 @@ import type { BaseRef, Worktree } from '../../shared/types'
 import { useApp } from '../store'
 import { LaunchPanel } from './LaunchPanel'
 import { linearActive, refreshLinear, useLinear } from './linearStore'
-import { filterRows, groupRows, mergeRows, syncLabel, type Filters, type Row as ListRow } from './listModel'
+import { SORT_KEYS, SORT_LABEL, defaultDir, filterRows, groupRows, mergeRows, shortDate, sortRows, syncLabel, type Filters, type Row as ListRow, type Sort, type SortKey } from './listModel'
+import { preferredSort, rememberSort } from './sortPreference'
 import { useTickets } from './ticketStore'
 
 type Filter = 'all' | TicketStatus
@@ -47,8 +48,38 @@ function StatusIcon({ status }: { status: TicketStatus }): React.JSX.Element {
   return <span className="status-icon" data-status={status} aria-hidden="true" />
 }
 
+const fullDate = (iso: string): string => {
+  const t = Date.parse(iso)
+  return Number.isNaN(t) ? '' : new Date(t).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' })
+}
+
+/** The column headers above the list; a click sorts by that column, a second one flips the direction. */
+function ColumnHeaders({ sort, onSort }: { sort: Sort; onSort: (s: Sort) => void }): React.JSX.Element {
+  const cell = (key: SortKey, className: string): React.JSX.Element => {
+    const active = sort.key === key
+    return (
+      <span role="columnheader" className={className} aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+        <button className="column-sort" data-active={active}
+          onClick={() => onSort(active ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: defaultDir(key) })}>
+          {SORT_LABEL[key]}{active && <span className="arrow" aria-hidden="true">{sort.dir === 'asc' ? '↑' : '↓'}</span>}
+        </button>
+      </span>
+    )
+  }
+  return (
+    <div className="ticket-columns" role="row">
+      {cell('id', 'col-id')}
+      {cell('title', 'col-title')}
+      {cell('priority', 'col-priority')}
+      {cell('updated', 'col-updated')}
+      <span role="columnheader" className="col-action" aria-label="Action" />
+    </div>
+  )
+}
+
 function Row(props: {
   row: ListRow
+  now: Date
   badge: boolean
   branch: string | undefined
   selected: boolean
@@ -69,14 +100,18 @@ function Row(props: {
       }}>
       <span className="ticket-id mono">{row.id}</span>
       <span className="ticket-main">
-        <span className="ticket-title" title={row.title}>{row.title}</span>
-        {row.parent && <span className="ticket-parent mono" title={`Sous-ticket de ${row.parent}`}>↳ {row.parent}</span>}
+        <span className="ticket-text">
+          <span className="ticket-title" title={row.title}>{row.title}</span>
+          {row.parent && <span className="ticket-parent mono" title={`Sous-ticket de ${row.parent}`}>↳ {row.parent}</span>}
+        </span>
+        {row.statusName && <span className="status-name">{row.statusName}</span>}
+        {row.labels.map((l) => <span key={l} className="chip">{l}</span>)}
+        {row.pending && <span className="pending-mark" title="Modifications pas encore envoyées à Linear">non envoyé</span>}
+        {props.badge && <span className="source-badge" data-source={row.source}>{row.source === 'linear' ? 'Linear' : 'Local'}</span>}
       </span>
-      {row.statusName && <span className="status-name">{row.statusName}</span>}
-      {row.priority !== 'none' && <span className="ticket-priority">{PRIORITY_LABEL[row.priority]}</span>}
-      {row.labels.map((l) => <span key={l} className="chip">{l}</span>)}
-      {row.pending && <span className="pending-mark" title="Modifications pas encore envoyées à Linear">non envoyé</span>}
-      {props.badge && <span className="source-badge" data-source={row.source}>{row.source === 'linear' ? 'Linear' : 'Local'}</span>}
+      <span className="ticket-priority">{row.priority !== 'none' ? PRIORITY_LABEL[row.priority] : ''}</span>
+      <span className="ticket-updated" title={fullDate(row.updated)}>{shortDate(row.updated, props.now)}</span>
+      <span className="ticket-action">
       {linked
         ? (
           <button className="branch-link mono" title={`Ouvrir ${linked.path} dans Sessions`}
@@ -87,6 +122,7 @@ function Row(props: {
             <span className="play" aria-hidden="true">▶</span> Lancer
           </button>
         )}
+      </span>
     </div>
   )
 }
@@ -137,6 +173,10 @@ export function TicketsScreen(): React.JSX.Element {
   const linear = linearActive({ connection, list })
   const [filters, setFilters] = useState<Filters>({ status: 'all', source: 'all', priority: 'all', query: '' })
   const [doneOpen, setDoneOpen] = useState(false)
+  const [sort, setSort] = useState<Sort>(preferredSort)
+  const chooseSort = (s: Sort): void => { setSort(s); rememberSort(s) }
+  // Read once per render: the dates only need to know the current year.
+  const now = new Date()
   /** The ticket whose launch button must take the focus, numbered so a second click asks again. */
   const [focusReq, setFocusReq] = useState<{ id: string; seq: number } | null>(null)
   const refs = useRepoRefs(repo ?? '', entries)
@@ -148,7 +188,7 @@ export function TicketsScreen(): React.JSX.Element {
   const kept = useMemo(() => new Set(list.kept ?? []), [list.kept])
   const all = useMemo(() => mergeRows(entries, linear ? list.issues : [], pendingIds, kept), [entries, linear, list.issues, pendingIds, kept])
   const rows = filterRows(all, linear ? filters : { ...filters, source: 'all', priority: 'all', query: '' })
-  const groups = groupRows(rows)
+  const groups = groupRows(sortRows(rows, sort))
   const count = (f: Filter): number => (f === 'all' ? all.filter((r) => r.status !== 'done').length : all.filter((r) => r.status === f).length)
   const parsed = selectedKey ? parseTicketKey(selectedKey) : null
   const selected = parsed?.source === 'local' ? tickets.find((t) => t.id === parsed.id) ?? null : null
@@ -177,8 +217,9 @@ export function TicketsScreen(): React.JSX.Element {
               </button>
             ))}
           </div>
+          <div className="filters-2">
           {linear && (
-            <div className="filters-2" data-testid="linear-filters">
+            <div className="filters-linear" data-testid="linear-filters">
               <div className="segmented" role="group" aria-label="Source">
                 {(['all', 'linear', 'local'] as const).map((s) => (
                   <button key={s} aria-pressed={filters.source === s} onClick={() => set({ source: s })}>
@@ -194,8 +235,17 @@ export function TicketsScreen(): React.JSX.Element {
                 onChange={(e) => set({ query: e.target.value })} />
             </div>
           )}
+            <div className="sort-control">
+              <select aria-label="Trier par" value={sort.key} onChange={(e) => { const key = e.target.value as SortKey; chooseSort({ key, dir: defaultDir(key) }) }}>
+                {SORT_KEYS.map((k) => <option key={k} value={k}>Trier par : {SORT_LABEL[k]}</option>)}
+              </select>
+              <button className="sort-dir" aria-label={sort.dir === 'asc' ? 'Ordre croissant' : 'Ordre décroissant'} title="Inverser l’ordre"
+                onClick={() => chooseSort({ ...sort, dir: sort.dir === 'asc' ? 'desc' : 'asc' })}>{sort.dir === 'asc' ? '↑' : '↓'}</button>
+            </div>
+          </div>
         </div>
         <div className="tickets-list">
+          {groups.length > 0 && <ColumnHeaders sort={sort} onSort={chooseSort} />}
           {error && <p className="tickets-error" role="alert">Lecture des tickets impossible : {error}</p>}
           {unreadable.map((u) => (
             <p key={u.file} className="ticket-unreadable" role="status" title={u.error}>Fichier illisible : {u.file}</p>
@@ -233,7 +283,7 @@ export function TicketsScreen(): React.JSX.Element {
                 {open && g.rows.map((r) => {
                   const link = r.source === 'linear' ? links[r.id] : tickets.find((t) => t.id === r.id)
                   return (
-                    <Row key={r.key} row={r} badge={linear} branch={link?.branch} selected={r.key === selectedKey}
+                    <Row key={r.key} row={r} now={now} badge={linear} branch={link?.branch} selected={r.key === selectedKey}
                       linked={link ? linkedWorktree(link, refs) : null}
                       onOpen={() => { app.setSelectedTicket(r.key); setFocusReq(null); app.setOpenTicket(r.key) }}
                       onLaunch={() => { app.setSelectedTicket(r.key); setFocusReq((q) => ({ id: r.key, seq: (q?.seq ?? 0) + 1 })) }}
