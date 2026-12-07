@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { STATUS_ORDER, type Ticket, type TicketListEntry, type TicketStatus } from '../../shared/tickets'
 import { useApp } from '../store'
+import { NO_FILTERS, type Filters } from './listModel'
 
 interface TicketsState {
   /** The repo the entries belong to (as given to the main process). */
@@ -12,6 +13,9 @@ interface TicketsState {
 }
 
 export const useTickets = create<TicketsState>(() => ({ repo: null, entries: [], error: null, loaded: false }))
+
+/** The list's filters and search, kept here so that opening a ticket and coming back does not lose them. */
+export const useTicketFilters = create<Filters>(() => NO_FILTERS)
 
 /** Tickets not done; files that could not be read are not tickets. */
 export function openCount(entries: TicketListEntry[]): number {

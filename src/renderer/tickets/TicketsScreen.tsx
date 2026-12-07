@@ -6,7 +6,7 @@ import { LaunchPanel } from './LaunchPanel'
 import { linearActive, refreshLinear, useLinear } from './linearStore'
 import { SORT_KEYS, SORT_LABEL, defaultDir, filterRows, groupRows, mergeRows, shortDate, sortRows, syncLabel, type Filters, type Row as ListRow, type Sort, type SortKey } from './listModel'
 import { preferredSort, rememberSort } from './sortPreference'
-import { useTickets } from './ticketStore'
+import { useTicketFilters, useTickets } from './ticketStore'
 
 type Filter = 'all' | TicketStatus
 const FILTERS: Filter[] = ['all', 'todo', 'in_progress', 'backlog']
@@ -114,7 +114,7 @@ function Row(props: {
       <span className="ticket-action">
       {linked
         ? (
-          <button className="branch-link mono" title={`Ouvrir ${linked.path} dans Sessions`}
+          <button className="branch-link mono" title={`${props.branch}\nOuvrir ${linked.path} dans Sessions`}
             onClick={(e) => { e.stopPropagation(); props.onOpenLinked(linked) }}>{props.branch}</button>
         )
         : (
@@ -171,7 +171,7 @@ export function TicketsScreen(): React.JSX.Element {
   const pending = useLinear((s) => s.pending)
   const links = useLinear((s) => s.links)
   const linear = linearActive({ connection, list })
-  const [filters, setFilters] = useState<Filters>({ status: 'all', source: 'all', priority: 'all', query: '' })
+  const filters = useTicketFilters()
   const [doneOpen, setDoneOpen] = useState(false)
   const [sort, setSort] = useState<Sort>(preferredSort)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -212,8 +212,8 @@ export function TicketsScreen(): React.JSX.Element {
     app.setWorktree(w.path)
     app.setView('sessions')
   }
-  useEffect(() => { if (!linear && filters.status === 'in_review') setFilters((f) => ({ ...f, status: 'all' })) }, [linear, filters.status])
-  const set = (patch: Partial<Filters>): void => setFilters((f) => ({ ...f, ...patch }))
+  useEffect(() => { if (!linear && filters.status === 'in_review') useTicketFilters.setState({ status: 'all' }) }, [linear, filters.status])
+  const set = (patch: Partial<Filters>): void => useTicketFilters.setState(patch)
   const tabs = linear ? FILTERS_LINEAR : FILTERS
 
   return (

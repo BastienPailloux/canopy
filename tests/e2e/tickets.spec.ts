@@ -109,6 +109,8 @@ test('launch into a new worktree', async () => {
   await nav('Tickets').click()
   await expect(page.getByRole('rowgroup', { name: 'En cours' }).getByTestId('ticket-REP-1')).toBeVisible()
   await expect(page.getByTestId('ticket-REP-1').getByRole('button', { name: 'feat/corriger-le-bug' })).toBeVisible()
+  // A long branch is cut to fit its column: its full name stays in the tooltip.
+  await expect(page.getByTestId('ticket-REP-1').getByRole('button', { name: 'feat/corriger-le-bug' })).toHaveAttribute('title', /feat\/corriger-le-bug/)
 })
 
 test('launch into an existing worktree with uncommitted changes', async () => {
@@ -253,6 +255,13 @@ test('search tickets with cmd+F, without Linear', async () => {
   await expect(page.getByTestId('ticket-REP-1')).toBeVisible()
   await expect(page.getByTestId('ticket-REP-2')).toHaveCount(0)
 
+  // The query survives opening a ticket and coming back.
+  await page.getByTestId('ticket-REP-1').click()
+  await page.getByRole('button', { name: /Retour/ }).first().click()
+  await expect(search).toHaveValue('AUTH')
+  await expect(page.getByTestId('ticket-REP-2')).toHaveCount(0)
+
+  await search.focus()
   await page.keyboard.press('Escape')
   await expect(search).toHaveValue('')
   await expect(page.getByTestId('ticket-REP-2')).toBeVisible()

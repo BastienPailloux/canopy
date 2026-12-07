@@ -70,7 +70,7 @@
 }
 .tickets-list {
   /* Shared by the column headers and every row, so that they line up. */
-  --ticket-cols: 72px minmax(0, 1fr) 72px 88px 150px;
+  --ticket-cols: 72px minmax(0, 1fr) 72px 88px 200px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
