@@ -3,9 +3,10 @@ import { EMPTY_GROUPS, type WorktreeGroups } from '../../shared/worktreeGroups'
 import { useApp } from '../store'
 import { moveTo, prune } from './worktreeGroups'
 
-interface GroupsState { folder: string | null; groups: WorktreeGroups; error: string | null }
+/** Only a 'ready' store may save: groups that were not read must never be written over the stored ones. */
+interface GroupsState { folder: string | null; groups: WorktreeGroups; error: string | null; status: 'loading' | 'ready' | 'failed' }
 
-export const useGroups = create<GroupsState>(() => ({ folder: null, groups: EMPTY_GROUPS, error: null }))
+export const useGroups = create<GroupsState>(() => ({ folder: null, groups: EMPTY_GROUPS, error: null, status: 'loading' }))
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
@@ -19,8 +20,8 @@ function save(folder: string, groups: WorktreeGroups): void {
 
 /** Applies `fn` to the groups; `null` or the same object means nothing to do. Paths of worktrees that are gone are dropped. */
 export function updateGroups(fn: (g: WorktreeGroups) => WorktreeGroups | null): void {
-  const { folder, groups } = useGroups.getState()
-  if (folder === null) return
+  const { folder, groups, status } = useGroups.getState()
+  if (folder === null || status !== 'ready') return
   const next = fn(groups)
   if (next === null || next === groups) return
   const entries = useApp.getState().workspace?.entries ?? []
@@ -31,8 +32,8 @@ export function updateGroups(fn: (g: WorktreeGroups) => WorktreeGroups | null): 
 
 /** Takes a deleted worktree out of its group; no prune, the workspace may still list it. */
 export function forgetPath(path: string): void {
-  const { folder, groups } = useGroups.getState()
-  if (folder === null) return
+  const { folder, groups, status } = useGroups.getState()
+  if (folder === null || status !== 'ready') return
   const next = moveTo(groups, path, null)
   if (next === groups) return
   useGroups.setState({ groups: next })
@@ -47,11 +48,11 @@ export function connectGroups(): () => void {
     if (root === current) return
     current = root
     const mine = ++token
-    useGroups.setState({ folder: root, groups: EMPTY_GROUPS, error: null })
+    useGroups.setState({ folder: root, groups: EMPTY_GROUPS, error: null, status: 'loading' })
     if (root === null) return
     window.canopy.worktreeGroups(root).then(
-      (groups) => { if (mine === token) useGroups.setState({ groups }) },
-      (e) => { if (mine === token) useGroups.setState({ error: `Lecture des groupes impossible : ${message(e)}` }) }
+      (groups) => { if (mine === token) useGroups.setState({ groups, status: 'ready' }) },
+      (e) => { if (mine === token) useGroups.setState({ status: 'failed', error: `Lecture des groupes impossible : ${message(e)}` }) }
     )
   }
   sync(useApp.getState().workspace?.root ?? null)
