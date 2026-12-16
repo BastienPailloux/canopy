@@ -432,4 +432,22 @@ describe('AppStore worktree groups', () => {
     expect(store.worktreeGroups('/old')).toEqual({ groups: [] })
     expect(store.worktreeGroups('/r9')).toEqual(g(['/r9/a']))
   })
+
+  it('ignores groups for a folder that is not a recent one', () => {
+    const store = new AppStore(file)
+    store.addRecentRepo('/ws')
+    store.setWorktreeGroups('/elsewhere', g(['/elsewhere/a']))
+    expect(store.worktreeGroups('/elsewhere')).toEqual({ groups: [] })
+    expect(JSON.parse(readFileSync(file, 'utf8')).worktreeGroups).toEqual({})
+  })
+
+  it('drops folder keys that are not absolute paths, __proto__ included', () => {
+    const raw = { id: 'g1', name: 'X', icon: 'pause', color: 'blue', collapsed: false, paths: ['/ws/a'] }
+    writeFileSync(file, `{"worktreeGroups":{"__proto__":{"groups":[${JSON.stringify(raw)}]},"rel":{"groups":[${JSON.stringify(raw)}]},"/ws":{"groups":[${JSON.stringify(raw)}]}}}`)
+    const store = new AppStore(file)
+    // A reassigned prototype would answer for any folder through `groups`.
+    expect(store.worktreeGroups('groups')).toEqual({ groups: [] })
+    expect(store.worktreeGroups('rel')).toEqual({ groups: [] })
+    expect(store.worktreeGroups('/ws').groups).toHaveLength(1)
+  })
 })

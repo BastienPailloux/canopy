@@ -131,6 +131,8 @@ function sanitize(raw: unknown): State {
   }
   if (isRecord(raw.worktreeGroups)) {
     for (const [folder, value] of Object.entries(raw.worktreeGroups)) {
+      // Keys go into a plain object: `__proto__` would replace its prototype.
+      if (!isAbsolute(folder)) continue
       const groups = readGroups(value)
       if (groups.groups.length > 0) state.worktreeGroups[folder] = groups
     }
@@ -320,8 +322,12 @@ export class AppStore {
     return this.state.worktreeGroups[folder] ?? EMPTY_GROUPS
   }
 
-  /** Stores the groups of `folder` (none = forget the key). Folders that left the recents are dropped, like last entries. */
+  /**
+   * Stores the groups of `folder` (none = forget the key). A folder outside the recents is ignored: the renderer only
+   * saves for the open one. Folders that left the recents are dropped, like last entries.
+   */
   setWorktreeGroups(folder: string, groups: WorktreeGroups): void {
+    if (!this.state.recentRepos.includes(folder)) return
     const kept = Object.entries(this.state.worktreeGroups).filter(([f]) => f !== folder && this.state.recentRepos.includes(f))
     this.state.worktreeGroups = Object.fromEntries(kept)
     if (groups.groups.length > 0) this.state.worktreeGroups[folder] = groups
