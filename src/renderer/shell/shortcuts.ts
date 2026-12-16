@@ -4,6 +4,9 @@ import type { Workspace, Worktree } from '../../shared/types'
 import { useApp, type AppDialog, type View } from '../store'
 import { useLayout } from './layoutStore'
 import { groupEntries } from './workspaceList'
+import { useGroups } from './groupStore'
+import { layoutGroups } from './worktreeGroups'
+import type { WorktreeGroups } from '../../shared/worktreeGroups'
 
 /** Keeps the main process told of what is active, so that it greys the menu entries that would do nothing. */
 export function connectShortcutContext(): () => void {
@@ -29,15 +32,18 @@ export function nextWorktree(paths: string[], current: string | null, step: 1 | 
 }
 
 /**
- * The worktrees ⌃⇥ walks: those of `repo` in the sidebar's order, without the space entry. The live list says what
- * exists; what it has that the last scan has not seen yet comes last.
+ * The worktrees ⌃⇥ walks: those of `repo` in the sidebar's order (ungrouped ones, then each group), without the space
+ * entry nor those a collapsed group hides, but `active` stays where its group stands so the walk can start from it.
+ * The live list says what exists; what it has that the last scan has not seen yet comes last.
  */
-export function worktreeCycle(workspace: Workspace | null, repo: string, live: Worktree[]): string[] {
+export function worktreeCycle(workspace: Workspace | null, repo: string, live: Worktree[], groups: WorktreeGroups, active: string | null): string[] {
   const exists = new Set(live.map((w) => w.path))
-  const shown = (workspace ? groupEntries(workspace) : []).flatMap((s) => s.entries)
+  const hidden = new Set(groups.groups.filter((g) => g.collapsed).flatMap((g) => g.paths).filter((p) => p !== active))
+  const layout = workspace ? layoutGroups(groupEntries(workspace), groups) : { ungrouped: [], groups: [] }
+  const shown = [...layout.ungrouped, ...layout.groups].flatMap((s) => s.entries)
     .filter((e) => e.repo === repo && e.group !== 'space' && exists.has(e.worktree.path))
     .map((e) => e.worktree.path)
-  return [...new Set([...shown, ...live.map((w) => w.path)])]
+  return [...new Set([...shown, ...live.map((w) => w.path)])].filter((p) => !hidden.has(p))
 }
 
 export interface ShortcutDeps {
@@ -85,7 +91,7 @@ export function runShortcut(id: ShortcutId, deps: ShortcutDeps): void {
   if (id === 'code-focus') {
     toggleCodeFocus()
   } else if (id === 'worktree-next' || id === 'worktree-previous') {
-    const next = nextWorktree(app.repo === null ? [] : worktreeCycle(app.workspace, app.repo, app.worktrees), worktree, id === 'worktree-next' ? 1 : -1)
+    const next = nextWorktree(app.repo === null ? [] : worktreeCycle(app.workspace, app.repo, app.worktrees, useGroups.getState().groups, worktree), worktree, id === 'worktree-next' ? 1 : -1)
     if (next) app.setWorktree(next)
   } else if (id === 'new-session') {
     deps.newTab(worktree)
