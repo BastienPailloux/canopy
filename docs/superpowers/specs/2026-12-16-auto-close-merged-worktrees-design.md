@@ -65,6 +65,7 @@ Le service appelle `cleanupAfterMerge(cwd, { number, branch, headOid }, deps)` t
 - `dirty` (fichiers non commités ou modifications mises de côté) : rien n'est fait, worktree gardé.
 - `failed` : worktree gardé, étapes rapportées.
 - `switched` : le worktree avait dans son historique une autre branche encore en cours, il y a basculé (règle §10, inchangée) ; il reste ouvert.
+- `proposeRemoval` avec des fichiers ignorés par git dans le worktree (hors ce qu'une installation ou un build recrée : `node_modules`, `dist`, `.DS_Store`…) : worktree gardé, fichiers nommés dans la notification. `git worktree remove` les supprimerait sans `--force` et sans qu'aucun statut ne les montre (un `.env` saisi à la main) **[Choix conception, après revue]**.
 - `proposeRemoval` : au lieu du dialogue, le service supprime le worktree via `removeAndStop` (sessions arrêtées, terminaux tués) **[Bastien]**, puis la branche locale via `deleteLocalAfterMerge`.
 
 Branche distante : supprimée comme dans §10, seulement si sa pointe est encore le `headOid` mergé, même pour une PR mergée par un collègue **[Choix conception]** (GitHub la supprime souvent déjà ; une branche qui a reçu des commits reste).
