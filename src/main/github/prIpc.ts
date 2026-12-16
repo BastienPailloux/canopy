@@ -3,6 +3,7 @@ import { MAX_PR_BODY, type AutoMergeEntry, type CleanupRequest, type MergeMethod
 import type { AppStore } from '../appStore'
 import { clearSharedReads } from '../git/sharedReads'
 import type { AutoMergeWatch } from './autoMergeWatch'
+import type { CwdLock } from './mergedWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './cleanup'
 import { isGhUnavailable, type PrGateway } from './gateway'
 
@@ -162,6 +163,8 @@ export interface PrIpcDeps {
   autoMerges: Pick<AutoMergeWatch, 'watch'>
   /** A merge or an auto-merge sent from the tab: the merged-PR watch leaves its cleanup to the tab. */
   onTabMerge: (cwd: string, number: number) => void
+  /** Shared with the merged-PR watch: one cleanup per worktree at a time. */
+  lock: CwdLock
 }
 
 const STATE_CHANGING = new Set<PrAction['type']>(['merge', 'close', 'reopen'])
@@ -205,11 +208,15 @@ export function registerPrIpc(d: PrIpcDeps): void {
   d.handle('pr:cleanup', async (cwd, raw) => {
     assertCwd(cwd)
     const req = parseCleanupRequest(raw)
-    try {
-      return await cleanupAfterMerge(cwd, req, { gateway: d.gateway, store: d.store, trusted: await d.trusted(cwd) })
-    } finally {
-      clearSharedReads()
-    }
+    const outcome = await d.lock.tryRun(cwd, async () => {
+      try {
+        return await cleanupAfterMerge(cwd, req, { gateway: d.gateway, store: d.store, trusted: await d.trusted(cwd) })
+      } finally {
+        clearSharedReads()
+      }
+    })
+    if (outcome === null) throw new Error('Un nettoyage de ce worktree est déjà en cours')
+    return outcome
   })
   d.handle('pr:deleteLocalBranch', async (repo, branch) => {
     assertCwd(repo)

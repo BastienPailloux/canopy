@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { registerPrIpc, parsePrAction, parseCleanupRequest } from '../../../src/main/github/prIpc'
 import type { PrAction } from '../../../src/shared/pr'
 import type { PrGateway } from '../../../src/main/github/gateway'
+import { createCwdLock, type CwdLock } from '../../../src/main/github/mergedWatch'
 
 const valid: PrAction[] = [
   { type: 'comment', body: 'hi' },
@@ -81,7 +82,7 @@ describe('fixture', () => {
 })
 
 describe('registerPrIpc', () => {
-  const setup = (branch: string | null = 'feat/x', findError?: Error) => {
+  const setup = (branch: string | null = 'feat/x', findError?: Error, lock: CwdLock = createCwdLock()) => {
     const handlers = new Map<string, (...a: unknown[]) => unknown>()
     const calls: unknown[][] = []
     const changed: string[] = []
@@ -97,6 +98,7 @@ describe('registerPrIpc', () => {
     const watched: unknown[][] = []
     const autoMerges = { watch: (cwd: string, e: unknown) => { watched.push([cwd, e]) } }
     registerPrIpc({
+      lock,
       onTabMerge: (cwd, n) => { calls.push(['tabMerge', cwd, n]) },
       handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => branch, onPrStateChanged: (cwd) => { changed.push(cwd) },
       store: {} as never, trusted: async () => false, autoMerges
@@ -117,6 +119,17 @@ describe('registerPrIpc', () => {
     await s.call('pr:act', '/abs/wt', 87, { type: 'autoMerge', enable: false, method: 'squash', subject: '', body: '', headOid: oid })
     await s.call('pr:act', '/abs/wt', 87, { type: 'comment', body: 'x' })
     expect(s.calls.filter((c) => c[0] === 'tabMerge')).toEqual([])
+  })
+
+  it('refuses a cleanup while another one holds the worktree', async () => {
+    const lock = createCwdLock()
+    let release!: () => void
+    const held = lock.tryRun('/abs/wt', () => new Promise<void>((r) => { release = r }))
+    const s = setup('feat/x', undefined, lock)
+    await expect(s.call('pr:cleanup', '/abs/wt', { number: 87, branch: 'feat/x', headOid: 'a'.repeat(40) }))
+      .rejects.toThrow('Un nettoyage de ce worktree est déjà en cours')
+    release()
+    await held
   })
 
   it('finds by the current branch, null when detached', async () => {
@@ -173,7 +186,7 @@ describe('registerPrIpc cleanup handlers', () => {
     const watched: unknown[][] = []
     const gateway = { act: async () => { throw new Error('must not run') } } as unknown as PrGateway
     registerPrIpc({
-      handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => null, onPrStateChanged: () => {}, onTabMerge: () => {},
+      handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => null, onPrStateChanged: () => {}, onTabMerge: () => {}, lock: createCwdLock(),
       store: {} as never, trusted: async () => false,
       autoMerges: { watch: (cwd, e) => { watched.push([cwd, e]) } }
     })

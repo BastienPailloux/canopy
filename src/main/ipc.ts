@@ -16,7 +16,7 @@ import type { MockupStore } from './mockups/store'
 import { MockupViewManager, mockupViewOverride, registerMockupViewIpc } from './mockups/view'
 import type { LspPool } from './code/lsp'
 import { openExternalUrl } from './externalLinks'
-import { resolveCompareRef } from './git/refs'
+import { isAncestor, resolveCompareRef } from './git/refs'
 import { cachedBaseRef, cachedWorktrees, clearSharedReads, Coalescer, setBaseOverride, TtlCache } from './git/sharedReads'
 import { worktreeStats } from './git/diff'
 import { OrphanTracker, removeAndStop, type LiveProcesses } from './worktreeLife'
@@ -28,6 +28,8 @@ import type { Updater } from './update/updater'
 import type { PrGateway } from './github/gateway'
 import { registerPrIpc } from './github/prIpc'
 import { createAutoMergeWatch } from './github/autoMergeWatch'
+import { cleanupAfterMerge, deleteLocalAfterMerge } from './github/cleanup'
+import { createCwdLock, createMergedWatch } from './github/mergedWatch'
 import { folderNeedsAttention, PrCache, type AttentionDeps } from './status'
 import { approveConfig, isConfigTrusted, repoTrust, requireTrustedRoot } from './repoTrust'
 import { findRepos, parseRepoBase, resolveOpenedFolder, scanWorkspace } from './workspace'
@@ -182,10 +184,11 @@ export function registerIpc(
     store, gateway: prGateway, broadcast, repoOf: mainWorktreeRoot, setInterval: (fn, ms) => setInterval(fn, ms)
   })
   autoMerges.start()
+  const cleanupLock = createCwdLock()
   registerPrIpc({
     handle: (name, fn) => { ipcMain.handle(name, (_e, ...args: unknown[]) => fn(...args)) },
     gateway: prGateway, currentBranch, onPrStateChanged: async (cwd) => { prs.expire(await mainWorktreeRoot(cwd).catch(() => cwd)) },
-    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges, onTabMerge: (cwd, n) => store.setTabMerge(cwd, n)
+    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges, onTabMerge: (cwd, n) => store.setTabMerge(cwd, n), lock: cleanupLock
   })
   const orphans = new OrphanTracker()
   const live: LiveProcesses = {
@@ -194,6 +197,29 @@ export function registerIpc(
     stopSessions: (cwd) => sessions.stopIn(cwd),
     killTerminals: (cwd) => terminals.killIn(cwd)
   }
+  /** Removes a worktree, ends what ran there and forgets what the store kept for it. */
+  const removeAndForget = async (repo: string, path: string, force: boolean): Promise<void> => {
+    await removeAndStop(repo, path, force, live, removeWorktree)
+    store.forgetBranchHistory(path)
+    store.setAutoMerge(path, null)
+    store.setTabMerge(path, null)
+    clearSharedReads()
+  }
+  // PRs merged on GitHub outside the tab close their worktree, without a dialog.
+  const mergedWatch = createMergedWatch({
+    store, gateway: prGateway, worktrees: cachedWorktrees, isAncestor, lock: cleanupLock, broadcast,
+    cleanup: async (cwd, req) => {
+      try {
+        return await cleanupAfterMerge(cwd, req, { gateway: prGateway, store, trusted: await isConfigTrusted(store, cwd) })
+      } finally {
+        clearSharedReads()
+      }
+    },
+    remove: (repo, cwd) => removeAndForget(repo, cwd, false),
+    deleteLocal: (repo, branch) => deleteLocalAfterMerge(prGateway, repo, branch).finally(clearSharedReads),
+    setInterval: (fn, ms) => setInterval(fn, ms)
+  })
+  mergedWatch.start()
 
   ipcMain.handle('repo:openPrs', (_e, repo: unknown, soon: unknown) => {
     assertPath(repo)
@@ -342,6 +368,7 @@ export function registerIpc(
     for (const w of list) if (w.branch !== null) store.recordBranch(w.path, w.branch)
     // Branches deleted since forget the base they were stacked on.
     const main = list.find((w) => w.isMain)
+    if (main) mergedWatch.addRepo(main.path)
     if (main) await localBranches(main.path).then((b) => store.pruneBranchBases(main.path, b), () => undefined)
     return list
   })
@@ -390,11 +417,7 @@ export function registerIpc(
   ipcMain.handle('worktree:remove', async (_e, repo: unknown, path: unknown, force: unknown) => {
     assertPath(repo)
     assertPath(path)
-    await removeAndStop(repo, path, force === true, live, removeWorktree)
-    store.forgetBranchHistory(path)
-    store.setAutoMerge(path, null)
-    store.setTabMerge(path, null)
-    clearSharedReads()
+    await removeAndForget(repo, path, force === true)
   })
 
   ipcMain.handle('worktree:switchInfo', async (_e, path: unknown) => {

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { createWorktree } from '../../../src/main/git/worktrees'
 import { createRepo, type TestRepo } from '../../helpers/repo'
-import { aheadCount, listBranches, mergeBase, mostAdvancedBranch, resolveBaseRef, resolveCompareRef } from '../../../src/main/git/refs'
+import { aheadCount, isAncestor, listBranches, mergeBase, mostAdvancedBranch, resolveBaseRef, resolveCompareRef } from '../../../src/main/git/refs'
 
 let repo: TestRepo | undefined
 afterEach(async () => { await repo?.cleanup(); repo = undefined })
@@ -120,4 +120,21 @@ test('mostAdvancedBranch returns null when nothing is ahead', async () => {
   repo = await createRepo()
   await createWorktree(repo.path, { name: 'a', branch: 'feat/a', base: 'main' })
   expect(await mostAdvancedBranch(repo.path, 'main')).toBeNull()
+})
+
+test('isAncestor: HEAD itself or a commit past it, never one behind it, an unknown one or a name', async () => {
+  repo = await createRepo()
+  const path = repo.path
+  const g = (...a: string[]): string => execFileSync('git', a, { cwd: path, encoding: 'utf8' }).trim()
+  const commit = (): void => { g('-c', 'user.name=T', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'c') }
+  const first = g('rev-parse', 'HEAD')
+  expect(await isAncestor(path, first)).toBe(true)
+  commit()
+  const second = g('rev-parse', 'HEAD')
+  g('checkout', '-q', '--detach', first)
+  expect(await isAncestor(path, second)).toBe(true)
+  g('checkout', '-q', '--detach', second)
+  expect(await isAncestor(path, first)).toBe(false)
+  expect(await isAncestor(path, 'f'.repeat(40))).toBe(false)
+  expect(await isAncestor(path, 'HEAD')).toBe(false)
 })
