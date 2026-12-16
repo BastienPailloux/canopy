@@ -105,7 +105,7 @@ export function connectAfterMerge(): () => void {
   return window.canopy.on('pr:autoMerged', (payload) => { void onAutoMerged(payload) })
 }
 
-const RESULT_KINDS = new Set(['removed', 'removeFailed', 'ahead', 'dirty', 'switched', 'failed'])
+const RESULT_KINDS = new Set(['removed', 'removeFailed', 'ignored', 'ahead', 'dirty', 'switched', 'failed'])
 
 /** A `worktree:autoClosed` payload, or null: main sends it, but a malformed one must not break the window. */
 function parseAutoClosed(payload: unknown): AutoClosedEvent | null {

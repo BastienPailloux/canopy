@@ -94,6 +94,8 @@ export interface AutoClosedEvent {
   result:
     | { kind: 'removed'; steps: CleanupStep[]; local: CleanupStep }
     | { kind: 'removeFailed'; steps: CleanupStep[]; message: string }
+    /** Files git ignores would go with the worktree (a `.env`, a local database): kept. */
+    | { kind: 'ignored'; steps: CleanupStep[]; files: string[] }
     /** HEAD went past the merged head: the branch was taken up again. */
     | { kind: 'ahead' }
     | Exclude<CleanupOutcome, { kind: 'proposeRemoval' }>

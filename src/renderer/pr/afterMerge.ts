@@ -83,6 +83,11 @@ export function autoClosedLines(e: AutoClosedEvent): string[] {
   switch (r.kind) {
     case 'removed': return [...stepLines(r.steps), 'Worktree supprimé', ...stepLines([r.local])]
     case 'removeFailed': return [...stepLines(r.steps), `Worktree conservé : ${r.message}`]
+    case 'ignored': {
+      const shown = r.files.slice(0, 3).join(', ')
+      const more = r.files.length > 3 ? ` et ${r.files.length - 3} autres` : ''
+      return [...stepLines(r.steps), `Worktree conservé : fichiers ignorés par git qui seraient perdus (${shown}${more})`]
+    }
     case 'ahead': return ['Worktree conservé : des commits ont été faits après le merge']
     default: return outcomeLines(r)
   }

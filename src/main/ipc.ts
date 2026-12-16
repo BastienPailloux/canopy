@@ -20,7 +20,7 @@ import { isAncestor, resolveCompareRef } from './git/refs'
 import { cachedBaseRef, cachedWorktrees, clearSharedReads, Coalescer, setBaseOverride, TtlCache } from './git/sharedReads'
 import { worktreeStats } from './git/diff'
 import { OrphanTracker, removeAndStop, type LiveProcesses } from './worktreeLife'
-import { createWorktree, mainWorktreeRoot, removalRisks, removeWorktree } from './git/worktrees'
+import { createWorktree, ignoredWork, mainWorktreeRoot, removalRisks, removeWorktree } from './git/worktrees'
 import { currentBranch, dirtyCount, hasSetAsideChanges, switchableBranches, switchBranch } from './git/switchBranch'
 import { parseUnsaved, type UnsavedCounts } from './quit'
 import { parseStash, takeStash } from './update/stash'
@@ -207,7 +207,7 @@ export function registerIpc(
   }
   // PRs merged on GitHub outside the tab close their worktree, without a dialog.
   const mergedWatch = createMergedWatch({
-    store, gateway: prGateway, worktrees: cachedWorktrees, isAncestor, lock: cleanupLock, broadcast,
+    store, gateway: prGateway, worktrees: cachedWorktrees, isAncestor, ignoredWork, lock: cleanupLock, broadcast,
     cleanup: async (cwd, req) => {
       try {
         return await cleanupAfterMerge(cwd, req, { gateway: prGateway, store, trusted: await isConfigTrusted(store, cwd) })

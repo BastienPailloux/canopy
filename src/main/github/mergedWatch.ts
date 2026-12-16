@@ -30,6 +30,8 @@ export interface MergedWatchDeps {
   store: Pick<AppStore, 'tabMerge'>
   gateway: Pick<PrGateway, 'branchStates' | 'find' | 'view'>
   worktrees: (repo: string) => Promise<Worktree[]>
+  /** Files git ignores that a removal would delete, past what an install or a build brings back. */
+  ignoredWork: (cwd: string) => Promise<string[]>
   /** Whether HEAD of `cwd` is `headOid` or one of its ancestors; null while `headOid` is not fetched. */
   isAncestor: (cwd: string, headOid: string) => Promise<boolean | null>
   cleanup: (cwd: string, req: CleanupRequest) => Promise<CleanupOutcome>
@@ -60,6 +62,8 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
 export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
   const repos = new Set<string>()
   const tried = new Set<string>()
+  /** Worktrees already handled at this HEAD: kept ones are not asked to gh again every minute, until HEAD moves. */
+  const settled = new Set<string>()
   let running: Promise<void> | null = null
 
   /** Null: not decided yet, the merged head is not fetched. */
@@ -69,6 +73,8 @@ export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
     if (!ancestor) return { kind: 'ahead' }
     const outcome = await d.cleanup(cwd, req)
     if (outcome.kind !== 'proposeRemoval') return outcome
+    const files = await d.ignoredWork(cwd)
+    if (files.length > 0) return { kind: 'ignored', steps: outcome.steps, files }
     try {
       await d.remove(repo, cwd)
     } catch (e) {
@@ -80,6 +86,8 @@ export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
   const check = async (repo: string, w: Worktree): Promise<void> => {
     const branch = w.branch
     if (branch === null) return
+    const at = `${w.path}#${branch}#${w.head}`
+    if (settled.has(at)) return
     // offline, or a newer PR of the reused branch: asked again next poll
     const pr = await d.gateway.find(w.path, branch)
     if (pr === null || pr.state !== 'merged' || d.store.tabMerge(w.path) === pr.number) return
@@ -95,6 +103,7 @@ export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
       tried.delete(key)
       return
     }
+    settled.add(at)
     const event: AutoClosedEvent = { repo, cwd: w.path, number: pr.number, branch, result }
     d.broadcast('worktree:autoClosed', event)
   }

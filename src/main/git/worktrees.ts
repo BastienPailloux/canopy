@@ -140,6 +140,25 @@ export async function removalRisks(path: string, ref: string): Promise<{ dirty: 
   return { dirty, unpushed }
 }
 
+/** What an install or a build brings back: losing it with the worktree costs nothing. */
+const REGENERABLE_DIRS = new Set([
+  'node_modules', 'out', 'dist', 'build', '.next', '.nuxt', '.turbo', '.cache', '.vite', 'coverage', 'test-results',
+  'playwright-report', '__pycache__', '.pytest_cache', '.venv'
+])
+const REGENERABLE_FILE = /(^\.DS_Store$|\.tsbuildinfo$|\.pyc$)/
+
+/**
+ * Files git ignores in the worktree at `cwd`, other than what an install or a build brings back. `git worktree remove`
+ * deletes them without `--force`, and no status shows them: a `.env` typed by hand would be lost.
+ */
+export async function ignoredWork(cwd: string): Promise<string[]> {
+  const out = await git(cwd, ['status', '--porcelain', '--ignored=matching', '--untracked-files=all', '-z'])
+  return out.split('\0').filter((e) => e.startsWith('!! ')).map((e) => e.slice(3).replace(/\/$/, '')).filter((path) => {
+    const parts = path.split('/')
+    return !parts.some((p) => REGENERABLE_DIRS.has(p)) && !REGENERABLE_FILE.test(parts[parts.length - 1])
+  })
+}
+
 export async function removeWorktree(repo: string, path: string, force: boolean): Promise<void> {
   const real = (p: string): Promise<string> => realpath(p).catch(() => resolve(p))
   const wanted = await real(path)

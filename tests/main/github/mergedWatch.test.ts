@@ -17,6 +17,7 @@ let latest: PrSummary | null
 let ancestor: boolean | null
 let outcome: CleanupOutcome
 let removeError: Error | null
+let ignored: string[]
 let tabMerges: Record<string, number>
 let list: Worktree[]
 
@@ -28,10 +29,11 @@ const deps = (over: Partial<MergedWatchDeps> = {}): MergedWatchDeps => ({
       if (states instanceof Error) throw states
       return states
     },
-    find: async (_cwd, branch) => (branch === 'feat/x' ? latest : null),
+    find: async (_cwd, branch) => { calls.push(['find', branch]); return branch === 'feat/x' ? latest : null },
     view: async (_cwd, n) => ({ number: n, state: 'merged', head: 'feat/x', headOid: OID } as PrDetail),
   },
   worktrees: async () => list,
+  ignoredWork: async () => ignored,
   isAncestor: async (cwd, oid) => { calls.push(['isAncestor', cwd, oid]); return ancestor },
   cleanup: async (cwd: string, req: CleanupRequest) => { calls.push(['cleanup', cwd, req]); return outcome },
   remove: async (repo, cwd) => { calls.push(['remove', repo, cwd]); if (removeError) throw removeError },
@@ -56,6 +58,7 @@ beforeEach(() => {
   ancestor = true
   outcome = { kind: 'proposeRemoval', steps: [remoteOk] }
   removeError = null
+  ignored = []
   tabMerges = {}
   list = [
     { path: '/r', branch: 'main', head: 'b'.repeat(40), isMain: true },
@@ -152,6 +155,28 @@ describe('createMergedWatch', () => {
     expect(named('remove')).toEqual([])
     expect(named('deleteLocal')).toEqual([])
     expect(events).toEqual([event(o)])
+  })
+
+  it('keeps a worktree holding files git ignores, and names them', async () => {
+    ignored = ['.env', 'local.db']
+    const w = createMergedWatch(deps())
+    w.addRepo('/r')
+    await w.poll()
+    expect(named('remove')).toEqual([])
+    expect(named('deleteLocal')).toEqual([])
+    expect(events).toEqual([event({ kind: 'ignored', steps: [remoteOk], files: ['.env', 'local.db'] })])
+  })
+
+  it('asks gh nothing more for a kept worktree until its HEAD moves', async () => {
+    ancestor = false
+    const w = createMergedWatch(deps())
+    w.addRepo('/r')
+    await w.poll()
+    await w.poll()
+    expect(named('find').length).toBe(1)
+    list = [list[0], { ...list[1], head: 'c'.repeat(40) }]
+    await w.poll()
+    expect(named('find').length).toBe(2)
   })
 
   it('reports a removal git refused, and keeps the local branch', async () => {

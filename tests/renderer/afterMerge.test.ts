@@ -152,6 +152,13 @@ describe('autoClosedLines', () => {
       .toEqual(['Branche distante supprimée', 'Worktree conservé : contient des fichiers modifiés'])
   })
 
+  it('ignored: kept for the files git ignores, three named at most', () => {
+    expect(autoClosedLines(ev({ kind: 'ignored', steps: [remote], files: ['.env', 'local.db'] })))
+      .toEqual(['Branche distante supprimée', 'Worktree conservé : fichiers ignorés par git qui seraient perdus (.env, local.db)'])
+    expect(autoClosedLines(ev({ kind: 'ignored', steps: [], files: ['a', 'b', 'c', 'd', 'e'] })))
+      .toEqual(['Worktree conservé : fichiers ignorés par git qui seraient perdus (a, b, c et 2 autres)'])
+  })
+
   it('ahead: kept for the commits made after the merge', () => {
     expect(autoClosedLines(ev({ kind: 'ahead' }))).toEqual(['Worktree conservé : des commits ont été faits après le merge'])
   })
