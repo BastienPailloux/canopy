@@ -48,14 +48,15 @@ export async function mergeBase(cwd: string, ref: string): Promise<string> {
 const FULL_OID = /^[0-9a-f]{40}([0-9a-f]{24})?$/
 
 /**
- * Whether HEAD of `cwd` is `commit` or one of its ancestors. Null when `commit` is not here (not fetched yet): that
- * says nothing of local work. False for anything but a full commit id.
+ * Whether HEAD of `cwd` is `commit` or one of its ancestors. Null when git cannot tell (`commit` not fetched yet, git
+ * failing): that says nothing of local work. False for anything but a full commit id.
  */
 export async function isAncestor(cwd: string, commit: string): Promise<boolean | null> {
   if (!FULL_OID.test(commit)) return false
   const known = await git(cwd, ['cat-file', '-e', `${commit}^{commit}`]).then(() => true, () => false)
   if (!known) return null
-  return git(cwd, ['merge-base', '--is-ancestor', 'HEAD', commit]).then(() => true, () => false)
+  // Only exit 1 answers no; anything else (unborn HEAD, a broken repo) is git failing, asked again later.
+  return git(cwd, ['merge-base', '--is-ancestor', 'HEAD', commit]).then(() => true, (e: unknown) => (e instanceof GitError && e.code === 1 ? false : null))
 }
 
 /** Number of commits on HEAD not in ref. */

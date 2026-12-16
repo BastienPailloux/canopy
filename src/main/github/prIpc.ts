@@ -163,6 +163,7 @@ export interface PrIpcDeps {
   autoMerges: Pick<AutoMergeWatch, 'watch'>
   /** A merge or an auto-merge sent from the tab: the merged-PR watch leaves its cleanup to the tab. Null drops the mark. */
   onTabMerge: (cwd: string, number: number | null) => void
+  tabMergeOf: (cwd: string) => number | undefined
   /** Shared with the merged-PR watch: one cleanup per worktree at a time. */
   lock: CwdLock
 }
@@ -201,17 +202,18 @@ export function registerPrIpc(d: PrIpcDeps): void {
     const a = parsePrAction(action)
     // Before gh: the watch must never see this merge without the mark.
     const marks = a.type === 'merge' || (a.type === 'autoMerge' && a.enable)
+    const before = d.tabMergeOf(cwd)
     if (marks) d.onTabMerge(cwd, number)
-    // Turned off, the auto-merge no longer belongs to the tab: a merge on GitHub is then the watch's.
-    if (a.type === 'autoMerge' && !a.enable) d.onTabMerge(cwd, null)
     let result
     try {
       result = await d.gateway.act(cwd, number, a)
     } catch (e) {
-      // A refused merge would otherwise keep the watch off this worktree for good.
-      if (marks) d.onTabMerge(cwd, null)
+      // Refused: the mark is what it was, or the watch would stay off this worktree for good. A newer one stays.
+      if (marks && d.tabMergeOf(cwd) === number) d.onTabMerge(cwd, before ?? null)
       throw e
     }
+    // Turned off, the auto-merge no longer belongs to the tab: a merge on GitHub is then the watch's.
+    if (a.type === 'autoMerge' && !a.enable && d.tabMergeOf(cwd) === number) d.onTabMerge(cwd, null)
     if (STATE_CHANGING.has(a.type)) await d.onPrStateChanged(cwd)
     return result
   })

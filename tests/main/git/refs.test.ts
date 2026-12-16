@@ -139,3 +139,13 @@ test('isAncestor: HEAD itself or a commit past it, never one behind it, an unkno
   expect(await isAncestor(path, 'f'.repeat(40))).toBeNull()
   expect(await isAncestor(path, 'HEAD')).toBe(false)
 })
+
+test('isAncestor: null when git fails for another reason than a negative answer', async () => {
+  repo = await createRepo()
+  const path = repo.path
+  const g = (...a: string[]): string => execFileSync('git', a, { cwd: path, encoding: 'utf8' }).trim()
+  const first = g('rev-parse', 'HEAD')
+  // An unborn branch: HEAD names no commit, merge-base fails with 128, which is not « commits after it ».
+  g('checkout', '-q', '--orphan', 'empty')
+  expect(await isAncestor(path, first)).toBeNull()
+})

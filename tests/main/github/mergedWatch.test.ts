@@ -240,6 +240,30 @@ describe('createMergedWatch', () => {
     expect(named('cleanup').length).toBe(1)
   })
 
+  it('asks once per HEAD about a branch missing from the repo-wide list (past its 200 newest PRs)', async () => {
+    states = new Map()
+    const w = createMergedWatch(deps())
+    w.addRepo('/r')
+    await w.poll()
+    expect(named('find')).toEqual([['find', 'feat/x']])
+    expect(named('cleanup').length).toBe(1)
+    await w.poll()
+    expect(named('find').length).toBe(1)
+  })
+
+  it('stops watching a repo that lists no worktree any more', async () => {
+    const w = createMergedWatch(deps())
+    list = []
+    w.addRepo('/r')
+    await w.poll()
+    list = [{ path: '/r', branch: 'main', head: 'b'.repeat(40), isMain: true }]
+    await w.poll()
+    expect(named('branchStates').length).toBe(0)
+    w.addRepo('/r')
+    await w.poll()
+    expect(named('branchStates').length).toBe(1)
+  })
+
   it('runs one poll at a time', async () => {
     const w = createMergedWatch(deps())
     w.addRepo('/r')

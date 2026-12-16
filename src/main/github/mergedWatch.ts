@@ -63,6 +63,9 @@ export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
   const repos = new Set<string>()
   /** Worktrees already handled, by path, branch and HEAD. */
   const settled = new Set<string>()
+  /** Worktrees whose branch the repo-wide list (200 newest PRs) left out, already asked about at this HEAD. */
+  const probed = new Set<string>()
+  const atOf = (w: Worktree): string => `${w.path}#${w.branch}#${w.head}`
   let running: Promise<void> | null = null
 
   /** Null: not decided yet, the merged head is not fetched. */
@@ -85,7 +88,7 @@ export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
   const check = async (repo: string, w: Worktree): Promise<void> => {
     const branch = w.branch
     if (branch === null) return
-    const at = `${w.path}#${branch}#${w.head}`
+    const at = atOf(w)
     if (settled.has(at)) return
     // offline, or a newer PR of the reused branch: asked again next poll
     const pr = await d.gateway.find(w.path, branch)
@@ -107,10 +110,22 @@ export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
   }
 
   const pollRepo = async (repo: string): Promise<void> => {
+    const list = await d.worktrees(repo).catch((): Worktree[] => [])
+    // Gone, or no longer a repo: not polled again until it is listed anew.
+    if (list.length === 0) {
+      repos.delete(repo)
+      return
+    }
     const states = await d.gateway.branchStates(repo).catch(() => null)
     if (states === null) return
-    const list = await d.worktrees(repo).catch((): Worktree[] => [])
-    const merged = list.filter((w) => !w.isMain && w.branch !== null && states.get(w.branch) === 'merged')
+    const merged = list.filter((w) => {
+      if (w.isMain || w.branch === null) return false
+      if (states.has(w.branch)) return states.get(w.branch) === 'merged'
+      // An older merged PR is past the list's page: asked on its own, once per HEAD.
+      if (probed.has(atOf(w))) return false
+      probed.add(atOf(w))
+      return true
+    })
     // One at a time: each may switch branches or remove worktrees of the same repo.
     for (const w of merged) await check(repo, w).catch(() => undefined)
   }

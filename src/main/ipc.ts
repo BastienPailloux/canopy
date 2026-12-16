@@ -188,7 +188,7 @@ export function registerIpc(
   registerPrIpc({
     handle: (name, fn) => { ipcMain.handle(name, (_e, ...args: unknown[]) => fn(...args)) },
     gateway: prGateway, currentBranch, onPrStateChanged: async (cwd) => { prs.expire(await mainWorktreeRoot(cwd).catch(() => cwd)) },
-    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges, onTabMerge: (cwd, n) => store.setTabMerge(cwd, n), lock: cleanupLock
+    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges, onTabMerge: (cwd, n) => store.setTabMerge(cwd, n), tabMergeOf: (cwd) => store.tabMerge(cwd), lock: cleanupLock
   })
   const orphans = new OrphanTracker()
   const live: LiveProcesses = {
@@ -303,6 +303,8 @@ export function registerIpc(
     assertPath(root)
     const scan = await scanWorkspace(root)
     orphans.observeScan(scan)
+    // Every repo of a multi-repo folder, not just the one shown: its merged worktrees close too.
+    for (const repo of new Set(scan.entries.map((e) => e.repo))) mergedWatch.addRepo(repo)
     return scan
   })
 

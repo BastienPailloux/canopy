@@ -129,8 +129,12 @@ async function onAutoClosed(payload: unknown): Promise<void> {
   const listed = [...(s.workspace?.entries.map((x) => x.worktree.path) ?? []), ...s.worktrees.map((w) => w.path)]
   const lines = autoClosedLines(e)
   if (shouldHandle(e.cwd, listed) && (e.result.kind === 'removed' || e.result.kind === 'switched')) {
-    const tickets = s.repo === e.repo ? useTickets.getState().entries : await window.canopy.listTickets(e.repo).catch(() => [])
-    const ticket = linkedTicket(e.branch, useLinear.getState().links, tickets)
+    const shown = s.repo === e.repo
+    // The stores hold the repo shown: another repo's tickets and Linear links are read for it.
+    const [tickets, links] = shown
+      ? [useTickets.getState().entries, useLinear.getState().links]
+      : await Promise.all([window.canopy.listTickets(e.repo).catch(() => []), window.canopy.linearLinks(e.repo).catch(() => ({}))])
+    const ticket = linkedTicket(e.branch, links, tickets)
     if (ticket) lines.unshift(await ticketDone(ticket, e.repo, window.canopy))
   }
   useMerge.setState((m) => ({ results: { ...m.results, [key]: { cwd: e.cwd, number: e.number, title: `Branche ${e.branch}`, base: '', how: 'Mergée sur GitHub', lines } }, notice: key }))

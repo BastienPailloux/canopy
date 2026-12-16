@@ -84,6 +84,7 @@ describe('fixture', () => {
 describe('registerPrIpc', () => {
   const setup = (branch: string | null = 'feat/x', findError?: Error, lock: CwdLock = createCwdLock()) => {
     const failAct = { value: false }
+    const marks = new Map<string, number>()
     const handlers = new Map<string, (...a: unknown[]) => unknown>()
     const calls: unknown[][] = []
     const changed: string[] = []
@@ -100,11 +101,12 @@ describe('registerPrIpc', () => {
     const autoMerges = { watch: (cwd: string, e: unknown) => { watched.push([cwd, e]) } }
     registerPrIpc({
       lock,
-      onTabMerge: (cwd, n) => { calls.push(['tabMerge', cwd, n]) },
+      onTabMerge: (cwd, n) => { calls.push(['tabMerge', cwd, n]); if (n === null) marks.delete(cwd); else marks.set(cwd, n) },
+      tabMergeOf: (cwd) => marks.get(cwd),
       handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => branch, onPrStateChanged: (cwd) => { changed.push(cwd) },
       store: {} as never, trusted: async () => false, autoMerges
     })
-    return { call: (n: string, ...a: unknown[]) => handlers.get(n)!(...a), calls, changed, watched, failAct }
+    return { call: (n: string, ...a: unknown[]) => handlers.get(n)!(...a), calls, changed, watched, failAct, marks }
   }
 
   it('marks a merge or an auto-merge sent from the tab before gh runs it', async () => {
@@ -121,16 +123,29 @@ describe('registerPrIpc', () => {
     expect(s.calls.filter((c) => c[0] === 'tabMerge')).toEqual([])
   })
 
-  it('drops the mark when gh refuses the merge, or when the auto-merge is turned off', async () => {
+  it('gives back the previous mark when gh refuses the merge', async () => {
     const s = setup()
     const oid = 'a'.repeat(40)
+    s.marks.set('/abs/wt', 80)
     s.failAct.value = true
     await expect(s.call('pr:act', '/abs/wt', 87, { type: 'merge', method: 'squash', subject: 's', body: '', headOid: oid })).rejects.toThrow()
-    expect(s.calls.filter((c) => c[0] === 'tabMerge')).toEqual([['tabMerge', '/abs/wt', 87], ['tabMerge', '/abs/wt', null]])
+    expect(s.marks.get('/abs/wt')).toBe(80)
+    s.marks.delete('/abs/wt')
+    await expect(s.call('pr:act', '/abs/wt', 87, { type: 'merge', method: 'squash', subject: 's', body: '', headOid: oid })).rejects.toThrow()
+    expect(s.marks.has('/abs/wt')).toBe(false)
+  })
+
+  it('drops the mark only once gh turned the auto-merge off', async () => {
+    const s = setup()
+    const oid = 'a'.repeat(40)
+    const off = { type: 'autoMerge', enable: false, method: 'squash', subject: '', body: '', headOid: oid }
+    s.marks.set('/abs/wt', 87)
+    s.failAct.value = true
+    await expect(s.call('pr:act', '/abs/wt', 87, off)).rejects.toThrow()
+    expect(s.marks.get('/abs/wt')).toBe(87)
     s.failAct.value = false
-    s.calls.length = 0
-    await s.call('pr:act', '/abs/wt', 87, { type: 'autoMerge', enable: false, method: 'squash', subject: '', body: '', headOid: oid })
-    expect(s.calls.filter((c) => c[0] === 'tabMerge')).toEqual([['tabMerge', '/abs/wt', null]])
+    await s.call('pr:act', '/abs/wt', 87, off)
+    expect(s.marks.has('/abs/wt')).toBe(false)
   })
 
   it('refuses a cleanup while another one holds the worktree', async () => {
@@ -198,7 +213,7 @@ describe('registerPrIpc cleanup handlers', () => {
     const watched: unknown[][] = []
     const gateway = { act: async () => { throw new Error('must not run') } } as unknown as PrGateway
     registerPrIpc({
-      handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => null, onPrStateChanged: () => {}, onTabMerge: () => {}, lock: createCwdLock(),
+      handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => null, onPrStateChanged: () => {}, onTabMerge: () => {}, tabMergeOf: () => undefined, lock: createCwdLock(),
       store: {} as never, trusted: async () => false,
       autoMerges: { watch: (cwd, e) => { watched.push([cwd, e]) } }
     })
