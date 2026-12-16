@@ -543,6 +543,38 @@ input:focus-visible {
 .wt-group-head:hover .wt-group-more,
 .wt-group-more:focus-visible { opacity: 1; }
 .wt-group-more:disabled { display: none; }
+.wt-group-handle {
+  width: 14px;
+  height: 22px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: -4px;
+  padding: 0;
+  opacity: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-3);
+  cursor: grab;
+}
+.wt-group-head:hover .wt-group-handle,
+.wt-group-handle:focus-visible { opacity: 1; }
+/* Drag and drop: the dragged item fades in place, its ghost follows the pointer, the target list lights up. */
+.wt-row[data-dragging],
+.wt-group[data-dragging] { opacity: 0.4; }
+.wt-rows[data-drop-over],
+.wt-group[data-drop-over] { border-radius: 8px; outline: 1px dashed var(--accent-border); outline-offset: 2px; }
+.wt-group[data-drop-over] .wt-group-head { background: var(--accent-bg); }
+.wt-drag-ghost {
+  background: var(--sidebar);
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  cursor: grabbing;
+}
+.wt-drag-ghost .wt-group-handle { opacity: 1; }
 .wt-group-rows { margin-left: 9px; padding-left: 4px; border-left: 2px solid var(--group-color); }
 .wt-drop-hint {
   margin: 0;

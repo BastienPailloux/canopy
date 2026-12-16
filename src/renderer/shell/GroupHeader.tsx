@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/core'
 import type { WorktreeStatus } from '../../shared/types'
 import type { WorktreeGroup } from '../../shared/worktreeGroups'
 import { GroupIconMark } from './groupIcons'
@@ -16,6 +17,20 @@ const moreIcon = (
     <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
   </svg>
 )
+
+const gripIcon = (
+  <svg aria-hidden="true" width="10" height="14" viewBox="0 0 10 16" fill="currentColor" stroke="none">
+    <circle cx="3" cy="3" r="1.3" /><circle cx="7" cy="3" r="1.3" /><circle cx="3" cy="8" r="1.3" /><circle cx="7" cy="8" r="1.3" />
+    <circle cx="3" cy="13" r="1.3" /><circle cx="7" cy="13" r="1.3" />
+  </svg>
+)
+
+/** What makes a header draggable: the pointer grabs the whole header, the keyboard only its handle. */
+export interface HeaderDrag {
+  handleRef: (el: HTMLElement | null) => void
+  attributes: DraggableAttributes
+  listeners: DraggableSyntheticListeners
+}
 
 /** Enter or leaving the field keeps the name, Escape drops it. */
 function NameInput(props: { name: string; onDone: (name: string | null) => void }): React.JSX.Element {
@@ -50,11 +65,18 @@ export function GroupHeader(props: {
   onEdit: () => void
   onRename: (name: string | null) => void
   onMenu: (at: Anchor) => void
+  /** Absent when the group cannot be dragged. */
+  drag?: HeaderDrag
 }): React.JSX.Element {
-  const { group } = props
+  const { group, drag } = props
   return (
-    <div className="wt-group-head" data-testid="group-header" aria-current={props.active ? 'true' : undefined}
+    <div className="wt-group-head" data-testid="group-header" aria-current={props.active ? 'true' : undefined} {...drag?.listeners}
       onContextMenu={(e) => { e.preventDefault(); if (props.ready) props.onMenu({ x: e.clientX, y: e.clientY }) }}>
+      {drag && (
+        <button ref={drag.handleRef} className="wt-group-handle" data-testid="group-handle" {...drag.attributes} aria-label={`Déplacer le groupe ${group.name}`} title="Glisser pour déplacer">
+          {gripIcon}
+        </button>
+      )}
       <button className="wt-group-toggle" aria-expanded={!group.collapsed} aria-label={`${group.collapsed ? 'Déplier' : 'Replier'} ${group.name}`} onClick={props.onToggle}>
         <span className="wt-group-chevron" aria-hidden="true">{chevron}</span>
         <GroupIconMark icon={group.icon} color={group.color} />
@@ -76,6 +98,18 @@ export function GroupHeader(props: {
         }}>
         {moreIcon}
       </button>
+    </div>
+  )
+}
+
+/** What follows the pointer while a header is dragged. */
+export function GroupHeaderGhost(props: { group: WorktreeGroup; count: number }): React.JSX.Element {
+  return (
+    <div className="wt-group-head wt-drag-ghost">
+      <span className="wt-group-handle" aria-hidden="true">{gripIcon}</span>
+      <GroupIconMark icon={props.group.icon} color={props.group.color} />
+      <span className="wt-group-name">{props.group.name}</span>
+      <span className="wt-group-count">· {props.count}</span>
     </div>
   )
 }

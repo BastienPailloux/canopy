@@ -63,6 +63,30 @@ async function moveTo(branch: string, target: string): Promise<void> {
   await expect(moveMenu()).toHaveCount(0)
 }
 
+/** `@dnd-kit` follows pointer events, not HTML5 drag: press, move past the threshold in steps, release. */
+async function drag(from: Locator, to: Locator): Promise<void> {
+  const a = (await from.boundingBox())!
+  const b = (await to.boundingBox())!
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 })
+  await page.mouse.up()
+}
+
+/** Lets React commit what the last event did: a menu it opened would be in the DOM by then. */
+const settled = (): Promise<void> => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+
+/** The stored paths of each group, in order. */
+async function storedPaths(): Promise<string[][] | undefined> {
+  const state = JSON.parse(await readFile(join(userData, 'state.json'), 'utf8')) as { worktreeGroups?: Record<string, { groups: { paths: string[] }[] }> }
+  return Object.values(state.worktreeGroups ?? {})[0]?.groups.map((g) => g.paths)
+}
+
+async function storedNames(): Promise<string[] | undefined> {
+  const state = JSON.parse(await readFile(join(userData, 'state.json'), 'utf8')) as { worktreeGroups?: Record<string, { groups: { name: string }[] }> }
+  return Object.values(state.worktreeGroups ?? {})[0]?.groups.map((g) => g.name)
+}
+
 async function groupMenu(name: string, item: string): Promise<void> {
   await group(name).getByTestId('group-header').hover()
   await group(name).getByRole('button', { name: `Actions du groupe ${name}` }).click()
@@ -211,8 +235,89 @@ test.describe('single repo', () => {
 
   test('the main worktree has no « Déplacer vers… »', async () => {
     await newGroup('Bloqué')
+    // A groupable row opens its menu on right-click, so the same gesture on main proves something.
+    await row('feat-a').click({ button: 'right' })
+    await expect(moveMenu()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(moveMenu()).toHaveCount(0)
     await row('main').click({ button: 'right' })
+    await settled()
     await expect(page.getByRole('menu')).toHaveCount(0)
+  })
+
+  test('drags a worktree into a group, then out to « Sans groupe »', async () => {
+    await newGroup('Bloqué')
+    await drag(row('feat-a'), group('Bloqué').getByTestId('drop-hint'))
+    await expect(group('Bloqué').getByTestId('worktree')).toHaveText(/feat-a/)
+    await expect(page.getByTestId('ungrouped').getByTestId('worktree')).toHaveCount(2)
+
+    await drag(row('feat-a'), page.getByTestId('ungrouped'))
+    await expect(page.getByTestId('ungrouped').getByTestId('worktree')).toHaveCount(3)
+    await expect(group('Bloqué').getByTestId('group-count')).toHaveText('0')
+    await expect.poll(storedPaths).toEqual([[]])
+  })
+
+  test('orders worktrees inside a group', async () => {
+    await newGroup('Bloqué')
+    await moveTo('feat-a', 'Bloqué')
+    await moveTo('feat-b', 'Bloqué')
+    const members = group('Bloqué').getByTestId('worktree')
+    await expect(members).toHaveText([/feat-a/, /feat-b/])
+
+    await drag(row('feat-a'), row('feat-b'))
+    await expect(members).toHaveText([/feat-b/, /feat-a/])
+    await expect.poll(async () => (await storedPaths())?.[0].map((p) => p.split('/').pop())).toEqual(['feat-b', 'feat-a'])
+
+    await closeApp(app!)
+    await relaunch()
+    await expect(group('Bloqué').getByTestId('worktree')).toHaveText([/feat-b/, /feat-a/], { timeout: 20_000 })
+  })
+
+  test('orders groups', async () => {
+    await newGroup('Bloqué')
+    await newGroup('Plus tard')
+    await expect(page.getByTestId('group-name')).toHaveText(['Bloqué', 'Plus tard'])
+
+    await drag(group('Plus tard').getByTestId('group-header'), group('Bloqué').getByTestId('group-header'))
+    await expect(page.getByTestId('group-name')).toHaveText(['Plus tard', 'Bloqué'])
+    await expect.poll(storedNames).toEqual(['Plus tard', 'Bloqué'])
+
+    await closeApp(app!)
+    await relaunch()
+    await expect(page.getByTestId('group-name')).toHaveText(['Plus tard', 'Bloqué'], { timeout: 20_000 })
+  })
+
+  test('drops on a collapsed group without expanding it', async () => {
+    await newGroup('Bloqué')
+    await group('Bloqué').getByRole('button', { name: 'Replier Bloqué' }).click()
+    await expect(group('Bloqué')).toHaveAttribute('data-collapsed', 'true')
+
+    await drag(row('feat-a'), group('Bloqué').getByTestId('group-header'))
+    await expect(group('Bloqué').getByTestId('group-count')).toHaveText('1')
+    await expect(group('Bloqué')).toHaveAttribute('data-collapsed', 'true')
+    await expect(row('feat-a')).toHaveCount(0)
+  })
+
+  test('a click still selects a grouped worktree', async () => {
+    await newGroup('Bloqué')
+    await moveTo('feat-a', 'Bloqué')
+    await row('feat-a').click()
+    await expect(row('feat-a')).toHaveAttribute('aria-current', 'true')
+
+    await row('feat-a').hover()
+    await page.getByRole('button', { name: 'Changer la branche de feat-a' }).click()
+    await expect(page.getByRole('dialog', { name: 'Changer de branche' })).toBeVisible()
+  })
+
+  test('a main worktree cannot be dragged', async () => {
+    await newGroup('Bloqué')
+    await drag(row('main'), group('Bloqué').getByTestId('drop-hint'))
+    await settled()
+    await expect(group('Bloqué').getByTestId('group-count')).toHaveText('0')
+    await expect(page.getByTestId('ungrouped').getByTestId('worktree')).toHaveCount(3)
+    // The same gesture moves a worktree that can be grouped.
+    await drag(row('feat-a'), group('Bloqué').getByTestId('drop-hint'))
+    await expect(group('Bloqué').getByTestId('group-count')).toHaveText('1')
   })
 
   test('rail: a collapsed group is one button that expands it', async () => {
@@ -274,6 +379,10 @@ test.describe('multi-repo folder', () => {
     await expect(titles).toHaveText(['Principal', 'feat-x'])
 
     await row('alpha').click({ button: 'right' })
+    await settled()
     await expect(page.getByRole('menu')).toHaveCount(0)
+    // A grouped entry of the same list still opens it.
+    await row('beta · hot').click({ button: 'right' })
+    await expect(moveMenu()).toBeVisible()
   })
 })

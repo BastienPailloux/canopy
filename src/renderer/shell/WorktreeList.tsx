@@ -1,4 +1,10 @@
 import { Fragment, useMemo, useState, type CSSProperties } from 'react'
+import {
+  closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin, useDroppable, useSensor, useSensors,
+  type Announcements, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent, type ScreenReaderInstructions
+} from '@dnd-kit/core'
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy, type SortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import type { OrphanedWorktree } from '../../shared/api'
 import { MAX_WORKSPACE_REPOS, type Workspace, type WorkspaceEntry, type Worktree, type WorktreeStatus } from '../../shared/types'
 import { basename, useApp, worktreeLabel } from '../store'
@@ -12,12 +18,13 @@ import { STATUS_LABEL, useStatuses } from './useStatuses'
 import { SwitchBranchDialog } from './SwitchBranchDialog'
 import { forget, useWorktrees, type StatsEntry } from './useWorktrees'
 import { entryLabel, groupEntries, isSingleRepo } from './workspaceList'
-import { GroupHeader, GroupMenu, GroupRailButton } from './GroupHeader'
+import { GroupHeader, GroupHeaderGhost, GroupMenu, GroupRailButton } from './GroupHeader'
+import { dropTarget, groupBodyId, groupId, rowId, UNGROUPED_ID } from './groupDnd'
 import { GroupLookPicker } from './GroupLookPicker'
 import { MoveMenu } from './MoveMenu'
 import type { Anchor } from './Popover'
 import { updateGroups, useGroups } from './groupStore'
-import { createGroup, deleteGroup, groupStatus, isGroupable, layoutGroups, moveTo, renameGroup, setCollapsed, setLook, toggleGroup } from './worktreeGroups'
+import { createGroup, deleteGroup, groupStatus, isGroupable, layoutGroups, moveGroup, moveTo, renameGroup, setCollapsed, setLook, toggleGroup, type GroupSection } from './worktreeGroups'
 
 const plusIcon = (
   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -64,16 +71,19 @@ const menuHandler = (onMenu?: (at: Anchor) => void) => onMenu && ((e: React.Mous
   onMenu({ x: e.clientX, y: e.clientY })
 })
 
-function Row(props: { w: Worktree; ticketId?: string; ticketSource?: 'local' | 'linear'; label: string; idleMain: string; entry?: StatsEntry; ports?: Record<string, number>; status: WorktreeStatus; active: boolean; rail: boolean; onPick: () => void; onSwitch: () => void; onRemove: () => void; onMenu?: (at: Anchor) => void }): React.JSX.Element {
+function Row(props: { w: Worktree; ticketId?: string; ticketSource?: 'local' | 'linear'; label: string; idleMain: string; entry?: StatsEntry; ports?: Record<string, number>; status: WorktreeStatus; active: boolean; rail: boolean; draggable: boolean; onPick: () => void; onSwitch: () => void; onRemove: () => void; onMenu?: (at: Anchor) => void }): React.JSX.Element {
   const { w, entry } = props
+  const sortable = useSortable({ id: rowId(w.path), disabled: !props.draggable, attributes: { roleDescription: 'worktree déplaçable' } })
   const stats = entry?.stats
   const statusText = w.isMain && props.status === 'idle' ? props.idleMain : STATUS_LABEL[props.status]
   if (props.rail) {
     return <RailRow label={props.label} status={props.status} statusText={statusText} active={props.active} onPick={props.onPick} testId="worktree" path={w.path} onMenu={props.onMenu} />
   }
+  const drag = props.draggable ? { ...sortable.attributes, ...sortable.listeners } : {}
   return (
-    <div className="wt-row" onContextMenu={menuHandler(props.onMenu)}>
-      <button className="wt" aria-current={props.active} onClick={props.onPick} data-testid="worktree" data-path={w.path}>
+    <div className="wt-row" ref={sortable.setNodeRef} data-dragging={sortable.isDragging || undefined} onContextMenu={menuHandler(props.onMenu)}
+      style={{ transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition }}>
+      <button className="wt" ref={sortable.setActivatorNodeRef} {...drag} aria-current={props.active} onClick={props.onPick} data-testid="worktree" data-path={w.path}>
         <span className="dot" data-status={props.status} aria-hidden="true" />
         <span className="col">
           <span className="name" title={props.label}>{props.label}</span>
@@ -156,6 +166,75 @@ function Orphans(props: { active: string | null; single: boolean; rail: boolean 
   )
 }
 
+/** The ungrouped list keeps its automatic order: its rows never make room for a drop. */
+const keepOrder: SortingStrategy = () => null
+
+const pickOrder = (id: string): number => (id.startsWith('row:') ? 0 : id.startsWith('group-body:') ? 1 : id.startsWith('group:') ? 2 : 3)
+
+/** A group only lands on another group; a row on what is under the pointer, the row first, then its group, then the ungrouped list. */
+const collide: CollisionDetection = (args) => {
+  const draggingGroup = String(args.active.id).startsWith('group:')
+  const droppableContainers = draggingGroup ? args.droppableContainers.filter((c) => String(c.id).startsWith('group:')) : args.droppableContainers
+  const scoped = { ...args, droppableContainers }
+  // The keyboard moves without a pointer.
+  if (!args.pointerCoordinates) return closestCenter(scoped)
+  return pointerWithin(scoped).sort((a, b) => pickOrder(String(a.id)) - pickOrder(String(b.id)))
+}
+
+/** Space picks up, so that Enter still selects a row. */
+const KEYBOARD_CODES = { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] }
+
+const SCREEN_READER: ScreenReaderInstructions = {
+  draggable: 'Espace pour saisir. Pendant le déplacement, les flèches choisissent la place, Espace dépose, Échap annule.'
+}
+
+/** A group of the full list or the rail: sortable by its header, a drop target by its body. */
+function GroupBlock(props: {
+  section: GroupSection
+  rail: boolean
+  draggable: boolean
+  dropOver: boolean
+  status: WorktreeStatus
+  active: boolean
+  editing: boolean
+  ready: boolean
+  row: (e: WorkspaceEntry) => React.JSX.Element
+  onExpand: () => void
+  onToggle: () => void
+  onEdit: () => void
+  onRename: (name: string | null) => void
+  onMenu: (at: Anchor) => void
+}): React.JSX.Element {
+  const { group, entries: members } = props.section
+  const fixed = !props.draggable || props.editing
+  const sortable = useSortable({ id: groupId(group.id), disabled: fixed, attributes: { roleDescription: 'groupe déplaçable' } })
+  const body = useDroppable({ id: groupBodyId(group.id), disabled: !props.draggable || group.collapsed })
+  const paths = useMemo(() => members.filter(isGroupable).map((e) => rowId(e.worktree.path)), [members])
+  return (
+    <section ref={sortable.setNodeRef} className="wt-group" data-testid="group" data-group-id={group.id} data-collapsed={String(group.collapsed)}
+      data-drop-over={props.dropOver || undefined} data-dragging={sortable.isDragging || undefined}
+      style={{ '--group-color': `var(--group-${group.color})`, transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition } as CSSProperties}>
+      {props.rail ? (
+        group.collapsed
+          ? <GroupRailButton group={group} count={members.length} status={props.status} active={props.active} onExpand={props.onExpand} />
+          : <div className="wt-group-sep" aria-hidden="true" />
+      ) : (
+        <GroupHeader group={group} count={members.length} status={props.status} active={props.active} editing={props.editing} ready={props.ready}
+          onToggle={props.onToggle} onEdit={props.onEdit} onRename={props.onRename} onMenu={props.onMenu}
+          drag={fixed ? undefined : { handleRef: sortable.setActivatorNodeRef, attributes: sortable.attributes, listeners: sortable.listeners }} />
+      )}
+      {!group.collapsed && (
+        <SortableContext items={paths} strategy={verticalListSortingStrategy}>
+          <div ref={body.setNodeRef} className="wt-rows wt-group-rows">
+            {members.map(props.row)}
+            {members.length === 0 && !props.rail && DROP_HINT}
+          </div>
+        </SortableContext>
+      )}
+    </section>
+  )
+}
+
 /** The open popover of the list: one at a time. */
 type OpenMenu = { kind: 'group' | 'look'; id: string; at: Anchor } | { kind: 'move'; path: string; at: Anchor }
 
@@ -177,6 +256,8 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
   const ready = useGroups((s) => s.status === 'ready')
   const [menu, setMenu] = useState<OpenMenu | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
+  const [dragged, setDragged] = useState<string | null>(null)
+  const [dropZone, setDropZone] = useState<string | null>(null)
   const ticketEntries = useTickets((s) => s.entries)
   const linearLinks = useLinear((s) => s.links)
   const ticketByBranch = useMemo(() => {
@@ -188,12 +269,19 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
   const layout = useMemo(() => layoutGroups(groupEntries(workspace), groups), [workspace, groups])
   const single = isSingleRepo(workspace)
   const hasGroups = groups.groups.length > 0
+  const canDrag = ready && !rail && hasGroups
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: KEYBOARD_CODES })
+  )
+  const ungroupedDrop = useDroppable({ id: UNGROUPED_ID, disabled: !canDrag })
 
   /** Creates a group, around `path` if given, and opens its name. */
   const newGroup = (path?: string): void => {
     const id = crypto.randomUUID()
     updateGroups((g) => (path === undefined ? createGroup(g, id) : moveTo(createGroup(g, id), path, id)))
-    if (useGroups.getState().groups.groups.some((x) => x.id === id)) setEditing(id)
+    // The rail shows no names: an editing id set there would open the field later, out of the blue.
+    if (!rail && useGroups.getState().groups.groups.some((x) => x.id === id)) setEditing(id)
   }
   const openGroupMenu = (id: string, at: Anchor): void =>
     setMenu((m) => (m?.kind === 'group' && m.id === id ? null : { kind: 'group', id, at }))
@@ -203,13 +291,56 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
     const ticket = e.repo === repo && e.worktree.branch ? ticketByBranch.get(e.worktree.branch) : undefined
     return (
       <Row key={path} w={e.worktree} ticketId={ticket?.id} ticketSource={ticket?.source} label={entryLabel(e, single)} idleMain={single ? 'Principal' : worktreeLabel(e.worktree)}
-        entry={entries[path]} ports={ports[path]} status={statuses[path] ?? 'idle'} active={path === active} rail={rail}
+        entry={entries[path]} ports={ports[path]} status={statuses[path] ?? 'idle'} active={path === active} rail={rail} draggable={canDrag && isGroupable(e)}
         onPick={() => selectEntry(e)} onSwitch={() => setSwitching(e)} onRemove={() => setRemoving(e)}
         onMenu={ready && isGroupable(e) ? (at) => setMenu({ kind: 'move', path, at }) : undefined} />
     )
   }
   const ungroupedCount = layout.ungrouped.reduce((n, s) => n + s.entries.length, 0)
   const menuGroup = menu && menu.kind !== 'move' ? groups.groups.find((g) => g.id === menu.id) : undefined
+  const ungroupedRows = useMemo(() => layout.ungrouped.flatMap((s) => s.entries).filter(isGroupable).map((e) => rowId(e.worktree.path)), [layout])
+  const groupIds = useMemo(() => groups.groups.map((g) => groupId(g.id)), [groups])
+
+  const labelOf = (id: string): string => {
+    if (id === UNGROUPED_ID) return single ? '« Sans groupe »' : 'la liste'
+    const g = groups.groups.find((x) => id === groupId(x.id) || id === groupBodyId(x.id))
+    if (g) return `« ${g.name} »`
+    const e = workspace.entries.find((x) => rowId(x.worktree.path) === id)
+    return e ? `« ${entryLabel(e, single)} »` : ''
+  }
+  /** Where a row would land: a group id or the ungrouped list. */
+  const zoneOf = (overId: string): string | null => {
+    if (overId === UNGROUPED_ID) return UNGROUPED_ID
+    const g = groups.groups.find((x) => overId === groupId(x.id) || overId === groupBodyId(x.id) || x.paths.some((p) => rowId(p) === overId))
+    return g ? g.id : overId.startsWith('row:') ? UNGROUPED_ID : null
+  }
+  const announcements: Announcements = {
+    onDragStart: ({ active: a }) => `${String(a.id).startsWith('group:') ? 'Groupe' : 'Worktree'} ${labelOf(String(a.id))} saisi.`,
+    onDragOver: ({ over }) => (over ? `Au-dessus de ${labelOf(String(over.id))}.` : 'Hors de toute zone.'),
+    onDragEnd: ({ active: a, over }) => {
+      const t = over ? dropTarget(String(a.id), String(over.id), groups) : null
+      if (!t) return 'Déplacement annulé.'
+      if (t.kind === 'group') return `Groupe déplacé en position ${t.index + 1}.`
+      return t.groupId === null ? 'Retiré de son groupe.' : `Déplacé dans ${labelOf(groupId(t.groupId))}.`
+    },
+    onDragCancel: () => 'Déplacement annulé.'
+  }
+  const onDragStart = ({ active: a }: DragStartEvent): void => { setDragged(String(a.id)); setMenu(null) }
+  const onDragOver = ({ active: a, over }: DragOverEvent): void =>
+    setDropZone(over && String(a.id).startsWith('row:') ? zoneOf(String(over.id)) : null)
+  const onDragEnd = ({ active: a, over }: DragEndEvent): void => {
+    setDragged(null)
+    setDropZone(null)
+    if (!over) return
+    updateGroups((g) => {
+      const t = dropTarget(String(a.id), String(over.id), g)
+      if (!t) return null
+      return t.kind === 'row' ? moveTo(g, t.path, t.groupId, t.index) : moveGroup(g, t.id, t.index)
+    })
+  }
+  const onDragCancel = (): void => { setDragged(null); setDropZone(null) }
+  const draggedEntry = dragged?.startsWith('row:') ? workspace.entries.find((e) => rowId(e.worktree.path) === dragged) : undefined
+  const draggedGroup = dragged?.startsWith('group:') ? layout.groups.find((x) => groupId(x.group.id) === dragged) : undefined
 
   return (
     <>
@@ -234,29 +365,30 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
         </p>
       )}
       <div className="wt-list">
-        <div className="wt-rows" data-testid={hasGroups ? 'ungrouped' : undefined}>
-          {/* In a folder of repos the section titles already name the ungrouped entries. */}
-          {hasGroups && single && <h3 className="wt-section">Sans groupe</h3>}
-          {layout.ungrouped.map((section) => (
-            <Fragment key={section.id}>
-              {section.title !== null && <h3 className="wt-section" title={section.title} data-testid="worktree-section-title">{section.title}</h3>}
-              {section.entries.map(row)}
-            </Fragment>
-          ))}
-          {hasGroups && single && ungroupedCount === 0 && !rail && DROP_HINT}
-        </div>
-        {layout.groups.map(({ group, entries: members }) => {
-          const status = groupStatus(members.map((e) => statuses[e.worktree.path] ?? 'idle'))
-          const hidesActive = group.collapsed && members.some((e) => e.worktree.path === active)
-          return (
-            <section key={group.id} className="wt-group" data-testid="group" data-group-id={group.id} data-collapsed={String(group.collapsed)}
-              style={{ '--group-color': `var(--group-${group.color})` } as CSSProperties}>
-              {rail ? (
-                group.collapsed
-                  ? <GroupRailButton group={group} count={members.length} status={status} active={hidesActive} onExpand={() => updateGroups((g) => setCollapsed(g, group.id, false))} />
-                  : <div className="wt-group-sep" aria-hidden="true" />
-              ) : (
-                <GroupHeader group={group} count={members.length} status={status} active={hidesActive} editing={editing === group.id} ready={ready}
+        <DndContext sensors={sensors} collisionDetection={collide} accessibility={{ announcements, screenReaderInstructions: SCREEN_READER }}
+          onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={onDragCancel}>
+          <SortableContext items={ungroupedRows} strategy={keepOrder}>
+            <div ref={ungroupedDrop.setNodeRef} className="wt-rows" data-testid={hasGroups ? 'ungrouped' : undefined} data-drop-over={dropZone === UNGROUPED_ID || undefined}>
+              {/* In a folder of repos the section titles already name the ungrouped entries. */}
+              {hasGroups && single && <h3 className="wt-section">Sans groupe</h3>}
+              {layout.ungrouped.map((section) => (
+                <Fragment key={section.id}>
+                  {section.title !== null && <h3 className="wt-section" title={section.title} data-testid="worktree-section-title">{section.title}</h3>}
+                  {section.entries.map(row)}
+                </Fragment>
+              ))}
+              {hasGroups && single && ungroupedCount === 0 && !rail && DROP_HINT}
+            </div>
+          </SortableContext>
+          <SortableContext items={groupIds} strategy={verticalListSortingStrategy}>
+            {layout.groups.map((section) => {
+              const { group, entries: members } = section
+              return (
+                <GroupBlock key={group.id} section={section} rail={rail} draggable={canDrag} dropOver={dropZone === group.id} ready={ready}
+                  status={groupStatus(members.map((e) => statuses[e.worktree.path] ?? 'idle'))}
+                  active={group.collapsed && members.some((e) => e.worktree.path === active)}
+                  editing={editing === group.id} row={row}
+                  onExpand={() => updateGroups((g) => setCollapsed(g, group.id, false))}
                   onToggle={() => updateGroups((g) => toggleGroup(g, group.id))}
                   onEdit={() => setEditing(group.id)}
                   onRename={(name) => {
@@ -264,16 +396,19 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
                     if (name !== null) updateGroups((g) => renameGroup(g, group.id, name))
                   }}
                   onMenu={(at) => openGroupMenu(group.id, at)} />
-              )}
-              {!group.collapsed && (
-                <div className="wt-rows wt-group-rows">
-                  {members.map(row)}
-                  {members.length === 0 && !rail && DROP_HINT}
-                </div>
-              )}
-            </section>
-          )
-        })}
+              )
+            })}
+          </SortableContext>
+          <DragOverlay dropAnimation={null}>
+            {draggedEntry && (
+              <div className="wt wt-drag-ghost">
+                <span className="dot" data-status={statuses[draggedEntry.worktree.path] ?? 'idle'} aria-hidden="true" />
+                <span className="col"><span className="name">{entryLabel(draggedEntry, single)}</span></span>
+              </div>
+            )}
+            {draggedGroup && <GroupHeaderGhost group={draggedGroup.group} count={draggedGroup.entries.length} />}
+          </DragOverlay>
+        </DndContext>
         <Orphans active={active} single={single} rail={rail} />
       </div>
       {menu?.kind === 'move' && (
