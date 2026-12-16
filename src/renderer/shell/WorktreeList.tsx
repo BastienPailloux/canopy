@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState, type CSSProperties } from 'react'
 import type { OrphanedWorktree } from '../../shared/api'
 import { MAX_WORKSPACE_REPOS, type Workspace, type WorkspaceEntry, type Worktree, type WorktreeStatus } from '../../shared/types'
 import { basename, useApp, worktreeLabel } from '../store'
@@ -12,10 +12,23 @@ import { STATUS_LABEL, useStatuses } from './useStatuses'
 import { SwitchBranchDialog } from './SwitchBranchDialog'
 import { forget, useWorktrees, type StatsEntry } from './useWorktrees'
 import { entryLabel, groupEntries, isSingleRepo } from './workspaceList'
+import { GroupHeader, GroupMenu, GroupRailButton } from './GroupHeader'
+import { GroupLookPicker } from './GroupLookPicker'
+import { MoveMenu } from './MoveMenu'
+import type { Anchor } from './Popover'
+import { updateGroups, useGroups } from './groupStore'
+import { createGroup, deleteGroup, groupStatus, isGroupable, layoutGroups, moveTo, renameGroup, setCollapsed, setLook, toggleGroup } from './worktreeGroups'
 
 const plusIcon = (
   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
     <path d="M12 5v14M5 12h14" />
+  </svg>
+)
+
+const folderPlusIcon = (
+  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" />
+    <path d="M12 11v6M9 14h6" />
   </svg>
 )
 
@@ -33,9 +46,9 @@ const branchIcon = (
 )
 
 /** A worktree in the rail: its initials and status dot, named on hover. */
-function RailRow(props: { label: string; status: WorktreeStatus; statusText: string; active: boolean; onPick: () => void; testId: string; path: string }): React.JSX.Element {
+function RailRow(props: { label: string; status: WorktreeStatus; statusText: string; active: boolean; onPick: () => void; testId: string; path: string; onMenu?: (at: Anchor) => void }): React.JSX.Element {
   return (
-    <div className="wt-row">
+    <div className="wt-row" onContextMenu={menuHandler(props.onMenu)}>
       <button className="wt wt-rail" aria-current={props.active} aria-label={props.label} title={`${props.label} · ${props.statusText}`}
         onClick={props.onPick} data-testid={props.testId} data-path={props.path}>
         <span className="dot" data-status={props.status} aria-hidden="true" />
@@ -45,15 +58,21 @@ function RailRow(props: { label: string; status: WorktreeStatus; statusText: str
   )
 }
 
-function Row(props: { w: Worktree; ticketId?: string; ticketSource?: 'local' | 'linear'; label: string; idleMain: string; entry?: StatsEntry; ports?: Record<string, number>; status: WorktreeStatus; active: boolean; rail: boolean; onPick: () => void; onSwitch: () => void; onRemove: () => void }): React.JSX.Element {
+/** Right-click opens the row's menu, when it has one. */
+const menuHandler = (onMenu?: (at: Anchor) => void) => onMenu && ((e: React.MouseEvent): void => {
+  e.preventDefault()
+  onMenu({ x: e.clientX, y: e.clientY })
+})
+
+function Row(props: { w: Worktree; ticketId?: string; ticketSource?: 'local' | 'linear'; label: string; idleMain: string; entry?: StatsEntry; ports?: Record<string, number>; status: WorktreeStatus; active: boolean; rail: boolean; onPick: () => void; onSwitch: () => void; onRemove: () => void; onMenu?: (at: Anchor) => void }): React.JSX.Element {
   const { w, entry } = props
   const stats = entry?.stats
   const statusText = w.isMain && props.status === 'idle' ? props.idleMain : STATUS_LABEL[props.status]
   if (props.rail) {
-    return <RailRow label={props.label} status={props.status} statusText={statusText} active={props.active} onPick={props.onPick} testId="worktree" path={w.path} />
+    return <RailRow label={props.label} status={props.status} statusText={statusText} active={props.active} onPick={props.onPick} testId="worktree" path={w.path} onMenu={props.onMenu} />
   }
   return (
-    <div className="wt-row">
+    <div className="wt-row" onContextMenu={menuHandler(props.onMenu)}>
       <button className="wt" aria-current={props.active} onClick={props.onPick} data-testid="worktree" data-path={w.path}>
         <span className="dot" data-status={props.status} aria-hidden="true" />
         <span className="col">
@@ -137,6 +156,11 @@ function Orphans(props: { active: string | null; single: boolean; rail: boolean 
   )
 }
 
+/** The open popover of the list: one at a time. */
+type OpenMenu = { kind: 'group' | 'look'; id: string; at: Anchor } | { kind: 'move'; path: string; at: Anchor }
+
+const DROP_HINT = <p className="wt-drop-hint" data-testid="drop-hint">Glisse un worktree ici</p>
+
 export function WorktreeList({ repo, workspace, rail }: { repo: string; workspace: Workspace; rail: boolean }): React.JSX.Element {
   const active = useApp((s) => s.worktree)
   const openError = useApp((s) => s.openError)
@@ -148,6 +172,11 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
   const setDialog = useApp((s) => s.setDialog)
   const [removing, setRemoving] = useState<WorkspaceEntry | null>(null)
   const [switching, setSwitching] = useState<WorkspaceEntry | null>(null)
+  const groups = useGroups((s) => s.groups)
+  const groupError = useGroups((s) => s.error)
+  const ready = useGroups((s) => s.status === 'ready')
+  const [menu, setMenu] = useState<OpenMenu | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)
   const ticketEntries = useTickets((s) => s.entries)
   const linearLinks = useLinear((s) => s.links)
   const ticketByBranch = useMemo(() => {
@@ -156,17 +185,46 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
     for (const t of ticketEntries) if (t.kind === 'ticket' && t.ticket.branch) m.set(t.ticket.branch, { id: t.ticket.id, source: 'local' })
     return m
   }, [ticketEntries, linearLinks])
-  const sections = useMemo(() => groupEntries(workspace), [workspace])
+  const layout = useMemo(() => layoutGroups(groupEntries(workspace), groups), [workspace, groups])
   const single = isSingleRepo(workspace)
+  const hasGroups = groups.groups.length > 0
+
+  /** Creates a group, around `path` if given, and opens its name. */
+  const newGroup = (path?: string): void => {
+    const id = crypto.randomUUID()
+    updateGroups((g) => (path === undefined ? createGroup(g, id) : moveTo(createGroup(g, id), path, id)))
+    if (useGroups.getState().groups.groups.some((x) => x.id === id)) setEditing(id)
+  }
+  const openGroupMenu = (id: string, at: Anchor): void =>
+    setMenu((m) => (m?.kind === 'group' && m.id === id ? null : { kind: 'group', id, at }))
+
+  const row = (e: WorkspaceEntry): React.JSX.Element => {
+    const { path } = e.worktree
+    const ticket = e.repo === repo && e.worktree.branch ? ticketByBranch.get(e.worktree.branch) : undefined
+    return (
+      <Row key={path} w={e.worktree} ticketId={ticket?.id} ticketSource={ticket?.source} label={entryLabel(e, single)} idleMain={single ? 'Principal' : worktreeLabel(e.worktree)}
+        entry={entries[path]} ports={ports[path]} status={statuses[path] ?? 'idle'} active={path === active} rail={rail}
+        onPick={() => selectEntry(e)} onSwitch={() => setSwitching(e)} onRemove={() => setRemoving(e)}
+        onMenu={ready && isGroupable(e) ? (at) => setMenu({ kind: 'move', path, at }) : undefined} />
+    )
+  }
+  const ungroupedCount = layout.ungrouped.reduce((n, s) => n + s.entries.length, 0)
+  const menuGroup = menu && menu.kind !== 'move' ? groups.groups.find((g) => g.id === menu.id) : undefined
 
   return (
     <>
       <div className="sidebar-head">
         <span className="title">Worktrees · {workspace.entries.length}</span>
-        <button className="icon-btn" aria-label="Nouveau worktree" onClick={() => setDialog('new-worktree')}>{plusIcon}</button>
+        <span className="sidebar-actions">
+          {!rail && (
+            <button className="icon-btn" aria-label="Nouveau groupe" title="Nouveau groupe" data-testid="group-new" disabled={!ready} onClick={() => newGroup()}>{folderPlusIcon}</button>
+          )}
+          <button className="icon-btn" aria-label="Nouveau worktree" onClick={() => setDialog('new-worktree')}>{plusIcon}</button>
+        </span>
       </div>
       {openError && <p className="list-error" role="alert">{openError}</p>}
       {listError && <p className="list-error" role="alert">Liste indisponible : {listError}</p>}
+      {groupError && <p className="list-error" role="alert">{groupError}</p>}
       {workspace.truncated && (
         <p className="list-notice" role="status" data-testid="workspace-truncated">Trop de repos dans ce dossier : seuls les {MAX_WORKSPACE_REPOS} premiers sont listés.</p>
       )}
@@ -176,21 +234,61 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
         </p>
       )}
       <div className="wt-list">
-        {sections.map((section) => (
-          <Fragment key={section.id}>
-            {section.title !== null && <h3 className="wt-section" title={section.title} data-testid="worktree-section-title">{section.title}</h3>}
-            {section.entries.map((e) => {
-              const { path } = e.worktree
-              return (
-                <Row key={path} w={e.worktree} ticketId={e.repo === repo && e.worktree.branch ? ticketByBranch.get(e.worktree.branch)?.id : undefined} ticketSource={e.repo === repo && e.worktree.branch ? ticketByBranch.get(e.worktree.branch)?.source : undefined} label={entryLabel(e, single)} idleMain={single ? 'Principal' : worktreeLabel(e.worktree)}
-                  entry={entries[path]} ports={ports[path]} status={statuses[path] ?? 'idle'} active={path === active} rail={rail}
-                  onPick={() => selectEntry(e)} onSwitch={() => setSwitching(e)} onRemove={() => setRemoving(e)} />
-              )
-            })}
-          </Fragment>
-        ))}
+        <div className="wt-rows" data-testid={hasGroups ? 'ungrouped' : undefined}>
+          {/* In a folder of repos the section titles already name the ungrouped entries. */}
+          {hasGroups && single && <h3 className="wt-section">Sans groupe</h3>}
+          {layout.ungrouped.map((section) => (
+            <Fragment key={section.id}>
+              {section.title !== null && <h3 className="wt-section" title={section.title} data-testid="worktree-section-title">{section.title}</h3>}
+              {section.entries.map(row)}
+            </Fragment>
+          ))}
+          {hasGroups && single && ungroupedCount === 0 && !rail && DROP_HINT}
+        </div>
+        {layout.groups.map(({ group, entries: members }) => {
+          const status = groupStatus(members.map((e) => statuses[e.worktree.path] ?? 'idle'))
+          const hidesActive = group.collapsed && members.some((e) => e.worktree.path === active)
+          return (
+            <section key={group.id} className="wt-group" data-testid="group" data-group-id={group.id} data-collapsed={String(group.collapsed)}
+              style={{ '--group-color': `var(--group-${group.color})` } as CSSProperties}>
+              {rail ? (
+                group.collapsed
+                  ? <GroupRailButton group={group} count={members.length} status={status} active={hidesActive} onExpand={() => updateGroups((g) => setCollapsed(g, group.id, false))} />
+                  : <div className="wt-group-sep" aria-hidden="true" />
+              ) : (
+                <GroupHeader group={group} count={members.length} status={status} active={hidesActive} editing={editing === group.id} ready={ready}
+                  onToggle={() => updateGroups((g) => toggleGroup(g, group.id))}
+                  onEdit={() => setEditing(group.id)}
+                  onRename={(name) => {
+                    setEditing(null)
+                    if (name !== null) updateGroups((g) => renameGroup(g, group.id, name))
+                  }}
+                  onMenu={(at) => openGroupMenu(group.id, at)} />
+              )}
+              {!group.collapsed && (
+                <div className="wt-rows wt-group-rows">
+                  {members.map(row)}
+                  {members.length === 0 && !rail && DROP_HINT}
+                </div>
+              )}
+            </section>
+          )
+        })}
         <Orphans active={active} single={single} rail={rail} />
       </div>
+      {menu?.kind === 'move' && (
+        <MoveMenu at={menu.at} path={menu.path} groups={groups} onClose={() => setMenu(null)}
+          onMove={(id) => updateGroups((g) => moveTo(g, menu.path, id))} onNewGroup={() => newGroup(menu.path)} />
+      )}
+      {menu?.kind === 'group' && menuGroup && (
+        <GroupMenu at={menu.at} group={menuGroup} onClose={() => setMenu(null)}
+          onRename={() => setEditing(menuGroup.id)}
+          onLook={() => setMenu({ kind: 'look', id: menuGroup.id, at: menu.at })}
+          onDelete={() => updateGroups((g) => deleteGroup(g, menuGroup.id))} />
+      )}
+      {menu?.kind === 'look' && menuGroup && (
+        <GroupLookPicker at={menu.at} group={menuGroup} onClose={() => setMenu(null)} onLook={(look) => updateGroups((g) => setLook(g, menuGroup.id, look))} />
+      )}
       {creating && (
         <NewWorktreeDialog repo={repo} onClose={() => setDialog(null)}
           onCreated={(path) => {

@@ -1,0 +1,106 @@
+import { useRef } from 'react'
+import type { WorktreeStatus } from '../../shared/types'
+import type { WorktreeGroup } from '../../shared/worktreeGroups'
+import { GroupIconMark } from './groupIcons'
+import { Popover, type Anchor } from './Popover'
+import { STATUS_LABEL } from './useStatuses'
+
+const chevron = (
+  <svg aria-hidden="true" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M9 6l6 6-6 6" />
+  </svg>
+)
+
+const moreIcon = (
+  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+    <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+  </svg>
+)
+
+/** Enter or leaving the field keeps the name, Escape drops it. */
+function NameInput(props: { name: string; onDone: (name: string | null) => void }): React.JSX.Element {
+  // Unmounting after Enter or Escape may still fire a blur: only the first outcome counts.
+  const done = useRef(false)
+  const finish = (name: string | null): void => {
+    if (done.current) return
+    done.current = true
+    props.onDone(name)
+  }
+  return (
+    <input className="wt-group-input" data-testid="group-name-input" aria-label="Nom du groupe" defaultValue={props.name} maxLength={60}
+      autoFocus onFocus={(e) => e.currentTarget.select()} onBlur={(e) => finish(e.currentTarget.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(e.currentTarget.value) }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null) }
+      }} />
+  )
+}
+
+/** The header of a group in the full list: toggle, icon, name, count, aggregated status and its « … » menu. */
+export function GroupHeader(props: {
+  group: WorktreeGroup
+  count: number
+  status: WorktreeStatus
+  /** The active worktree hides in this collapsed group. */
+  active: boolean
+  editing: boolean
+  /** Changes are possible only once the groups are loaded. */
+  ready: boolean
+  onToggle: () => void
+  onEdit: () => void
+  onRename: (name: string | null) => void
+  onMenu: (at: Anchor) => void
+}): React.JSX.Element {
+  const { group } = props
+  return (
+    <div className="wt-group-head" data-testid="group-header" aria-current={props.active ? 'true' : undefined}
+      onContextMenu={(e) => { e.preventDefault(); if (props.ready) props.onMenu({ x: e.clientX, y: e.clientY }) }}>
+      <button className="wt-group-toggle" aria-expanded={!group.collapsed} aria-label={`${group.collapsed ? 'Déplier' : 'Replier'} ${group.name}`} onClick={props.onToggle}>
+        <span className="wt-group-chevron" aria-hidden="true">{chevron}</span>
+        <GroupIconMark icon={group.icon} color={group.color} />
+      </button>
+      {props.editing ? (
+        <NameInput name={group.name} onDone={props.onRename} />
+      ) : (
+        <span className="wt-group-name" data-testid="group-name" title={group.name} onDoubleClick={() => { if (props.ready) props.onEdit() }}>{group.name}</span>
+      )}
+      <span className="wt-group-count" aria-label={`${props.count} worktree${props.count > 1 ? 's' : ''}`}>
+        <span aria-hidden="true">· </span><span data-testid="group-count">{props.count}</span>
+      </span>
+      <span className="dot" data-status={props.status} data-testid="group-status" title={STATUS_LABEL[props.status]} />
+      <button className="wt-group-more" aria-label={`Actions du groupe ${group.name}`} aria-haspopup="menu" disabled={!props.ready}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          const box = e.currentTarget.getBoundingClientRect()
+          props.onMenu({ x: box.left, y: box.bottom + 4 })
+        }}>
+        {moreIcon}
+      </button>
+    </div>
+  )
+}
+
+/** A collapsed group in the rail: its icon and status in one button that opens it. */
+export function GroupRailButton(props: { group: WorktreeGroup; count: number; status: WorktreeStatus; active: boolean; onExpand: () => void }): React.JSX.Element {
+  const { group } = props
+  return (
+    <button className="wt-group-rail" aria-current={props.active} aria-label={`Déplier ${group.name}`} title={`${group.name} · ${props.count} · ${STATUS_LABEL[props.status]}`}
+      data-testid="group-header" onClick={props.onExpand}>
+      <GroupIconMark icon={group.icon} color={group.color} />
+      <span className="dot" data-status={props.status} data-testid="group-status" aria-hidden="true" />
+    </button>
+  )
+}
+
+/** « … » of a group header, also its right-click menu. */
+export function GroupMenu(props: { at: Anchor; group: WorktreeGroup; onRename: () => void; onLook: () => void; onDelete: () => void; onClose: () => void }): React.JSX.Element {
+  const pick = (fn: () => void) => (): void => { props.onClose(); fn() }
+  return (
+    <Popover at={props.at} onClose={props.onClose} className="menu-pop" role="menu" label={`Groupe ${props.group.name}`} testId="group-menu">
+      <button role="menuitem" onClick={pick(props.onRename)}>Renommer</button>
+      <button role="menuitem" onClick={pick(props.onLook)}>Icône et couleur…</button>
+      <hr />
+      <button role="menuitem" className="danger" onClick={pick(props.onDelete)}>Supprimer le groupe</button>
+    </Popover>
+  )
+}
