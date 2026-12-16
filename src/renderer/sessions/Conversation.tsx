@@ -7,7 +7,7 @@ import { PermissionCard } from './PermissionCard'
 import { pinnedLabel, pinnedUserIndex } from './pinnedPrompt'
 import { QuestionCard, questionsOf } from './QuestionCard'
 import { interrupt, type SessionTab, useSessions } from './sessionStore'
-import { FOLLOW_PX, stillFollowing } from './follow'
+import { followAfterScroll, followAfterWheel, stillFollowing } from './follow'
 import { ToolCard } from './ToolCard'
 import type { TranscriptItem } from './transcript'
 
@@ -127,6 +127,8 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
   const following = useRef(true)
   /** Where the last follow left the scroll. */
   const autoTop = useRef<number | undefined>(undefined)
+  /** The scroll at the last scroll event, to tell a scroll down from a scroll up. */
+  const lastTop = useRef(0)
   const [pinned, setPinned] = useState<number>()
   const rows = useVirtualizer({
     count: items.length,
@@ -168,7 +170,8 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
   const onScroll = (): void => {
     const el = scroller.current
     if (!el) return
-    following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX
+    following.current = followAfterScroll(following.current, el, lastTop.current)
+    lastTop.current = el.scrollTop
     // The rendered range may still be stale here, measurements are not.
     const row = rows.getVirtualItemForOffset(el.scrollTop)
     setPinned(row ? pinnedUserIndex(items, [row], el.scrollTop) : undefined)
@@ -199,6 +202,11 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
   }
   const position = !search || !query.trim() ? null : matches.length ? `${currentIndex + 1} / ${matches.length}` : 'Aucun résultat'
 
+  const onWheel = (event: React.WheelEvent): void => {
+    const el = scroller.current
+    if (el) following.current = followAfterWheel(following.current, event.deltaY, el)
+  }
+
   const goToPinned = (): void => {
     if (pinned === undefined) return
     following.current = false
@@ -209,7 +217,7 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
 
   return (
     <>
-      <div className="conversation" ref={scroller} onScroll={onScroll} data-testid="conversation">
+      <div className="conversation" ref={scroller} onScroll={onScroll} onWheel={onWheel} data-testid="conversation">
         {search && (
           <ConversationSearchBar query={query} position={position} focusSeq={search.focusSeq}
             onQuery={(q) => setSearch((s) => s && { ...s, query: q, current: LAST })}
