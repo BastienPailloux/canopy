@@ -355,12 +355,13 @@ const localBranches = (): string[] => git(repo.path, 'for-each-ref', '--format=%
  * A commit on the PR branch, and a copy of the fixture whose head is that commit: the local branch is only deleted at
  * the PR's head.
  */
-async function mergeableFixture(extra: Record<string, unknown> = {}): Promise<string> {
+async function mergeableFixture(extra: Record<string, unknown> = {}, state?: string): Promise<string> {
   await writeFile(join(WORKTREE(), 'gtin.ts'), 'export const gtin = 1\n')
   git(WORKTREE(), 'add', 'gtin.ts')
   git(WORKTREE(), '-c', 'user.name=Canopy Test', '-c', 'user.email=test@canopy.local', '-c', 'commit.gpgsign=false', 'commit', '-m', 'feat: gtin')
   const fixture = { ...(JSON.parse(await readFile(FIXTURE, 'utf8')) as { detail: { headOid: string } }), ...extra }
   fixture.detail.headOid = git(WORKTREE(), 'rev-parse', 'HEAD').trim()
+  if (state) Object.assign(fixture.detail, { state })
   const file = join(userData, 'pr.json')
   await writeFile(file, JSON.stringify(fixture))
   return file
@@ -444,4 +445,37 @@ test('a merge GitHub only queued cleans nothing', async () => {
   expect(git(WORKTREE(), 'branch', '--show-current').trim()).toBe(BRANCH)
   expect(localBranches()).toContain(BRANCH)
   expect((await loggedActions()).map((l) => l.action.type)).toEqual(['merge'])
+})
+
+// Merged on GitHub, outside the tab: the merged-PR watch closes the worktree on its own.
+const notice = (): Locator => page.getByTestId('pr-merge-notice')
+
+test('a PR merged on GitHub closes its worktree', async () => {
+  const fixture = await mergeableFixture({}, 'merged')
+  await launch({ fixture })
+  await expect(row(BRANCH)).toHaveCount(0, { timeout: 15_000 })
+  await expect.poll(localBranches).not.toContain(BRANCH)
+  await expect(notice()).toContainText('Mergée sur GitHub')
+  await expect(notice()).toContainText('Worktree supprimé')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  expect((await loggedActions()).map((l) => l.action.type)).toEqual(['deleteRemoteBranch'])
+})
+
+test('a PR merged on GitHub switches its worktree to the other open branch', async () => {
+  const fixture = await mergeableFixture({}, 'merged')
+  git(repo.path, 'branch', 'feat/other', 'main')
+  await launch({ fixture, history: { [WORKTREE()]: ['feat/other', BRANCH] } })
+  await expect.poll(() => git(WORKTREE(), 'branch', '--show-current').trim(), { timeout: 15_000 }).toBe('feat/other')
+  await expect(notice()).toContainText('Worktree basculé sur feat/other')
+  await expect.poll(localBranches).not.toContain(BRANCH)
+})
+
+test('a dirty worktree whose PR merged on GitHub is kept', async () => {
+  const fixture = await mergeableFixture({}, 'merged')
+  await writeFile(join(WORKTREE(), 'notes.txt'), 'en cours\n')
+  await launch({ fixture })
+  await expect(notice()).toContainText('1 fichier non commité : nettoyage local non fait', { timeout: 15_000 })
+  await expect(row(BRANCH)).toHaveCount(1)
+  expect(localBranches()).toContain(BRANCH)
+  expect(await loggedActions()).toEqual([])
 })
