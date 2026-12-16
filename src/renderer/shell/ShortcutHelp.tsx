@@ -15,6 +15,7 @@ const GROUPS: { title: string; ids: ShortcutId[]; extra?: Row[] }[] = [
     extra: [
       { keys: '⌘↵', label: 'Envoyer' },
       { keys: '⌘K', label: 'Rechercher' },
+      { keys: '⌘F', label: 'Rechercher dans la conversation (Sessions)' },
       { keys: '⌘P', label: 'Ouvrir un fichier (Code)' },
       { keys: '⇧⌘F', label: 'Rechercher dans les fichiers (Code)' },
       { keys: '⌃`', label: 'Terminal' }
