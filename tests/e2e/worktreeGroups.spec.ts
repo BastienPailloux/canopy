@@ -180,6 +180,24 @@ test.describe('single repo', () => {
     await expect(actions).toBeFocused()
   })
 
+  test('a menu opened while another is open takes the focus and gives it back to its own button', async () => {
+    await newGroup('Bloqué')
+    await newGroup('Autre')
+    // The lower group first: its menu opens downwards, clear of the upper group's button.
+    await group('Autre').getByTestId('group-header').hover()
+    await group('Autre').getByRole('button', { name: 'Actions du groupe Autre' }).click()
+    await expect(page.getByRole('menu', { name: 'Groupe Autre' })).toBeVisible()
+
+    const other = group('Bloqué').getByRole('button', { name: 'Actions du groupe Bloqué' })
+    await group('Bloqué').getByTestId('group-header').hover()
+    await other.click()
+    const menu = page.getByRole('menu', { name: 'Groupe Bloqué' })
+    await expect(menu.getByRole('menuitem').first()).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('group-menu')).toHaveCount(0)
+    await expect(other).toBeFocused()
+  })
+
   test('« Nouveau groupe… » in the move menu creates a group around the worktree', async () => {
     await row('feat-b').click({ button: 'right' })
     await moveMenu().getByRole('menuitem', { name: 'Nouveau groupe…' }).click()

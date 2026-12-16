@@ -425,18 +425,19 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
         </DndContext>
         <Orphans active={active} single={single} rail={rail} />
       </div>
+      {/* Keyed per opening: a popover takes the focus and its opener when it mounts, not when another replaces it. */}
       {menu?.kind === 'move' && (
-        <MoveMenu at={menu.at} path={menu.path} groups={groups} onClose={() => setMenu(null)}
+        <MoveMenu key={menu.path} at={menu.at} path={menu.path} groups={groups} onClose={() => setMenu(null)}
           onMove={(id) => updateGroups((g) => moveTo(g, menu.path, id))} onNewGroup={() => newGroup(menu.path)} />
       )}
       {menu?.kind === 'group' && menuGroup && (
-        <GroupMenu at={menu.at} group={menuGroup} onClose={() => setMenu(null)}
+        <GroupMenu key={`${menu.kind}:${menu.id}`} at={menu.at} group={menuGroup} onClose={() => setMenu(null)}
           onRename={() => setEditing(menuGroup.id)}
           onLook={() => setMenu({ kind: 'look', id: menuGroup.id, at: menu.at })}
           onDelete={() => updateGroups((g) => deleteGroup(g, menuGroup.id))} />
       )}
       {menu?.kind === 'look' && menuGroup && (
-        <GroupLookPicker at={menu.at} group={menuGroup} onClose={() => setMenu(null)} onLook={(look) => updateGroups((g) => setLook(g, menuGroup.id, look))} />
+        <GroupLookPicker key={`${menu.kind}:${menu.id}`} at={menu.at} group={menuGroup} onClose={() => setMenu(null)} onLook={(look) => updateGroups((g) => setLook(g, menuGroup.id, look))} />
       )}
       {creating && (
         <NewWorktreeDialog repo={repo} onClose={() => setDialog(null)}
