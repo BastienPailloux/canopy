@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from 'vitest'
 import { execFileSync } from 'node:child_process'
-import { rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createRepo, type TestRepo } from '../../helpers/repo'
-import { listWorktrees } from '../../../src/main/git/worktrees'
+import { ignoredWork, listWorktrees } from '../../../src/main/git/worktrees'
 
 let repo: TestRepo | undefined
 afterEach(async () => { await repo?.cleanup(); repo = undefined })
@@ -36,4 +36,33 @@ test('hides worktrees deleted outside Canopy', async () => {
   await rm(wt, { recursive: true })
   const list = await listWorktrees(repo.path)
   expect(list.map((w) => w.path)).toEqual([repo.path])
+})
+
+test('ignoredWork: files git ignores that a removal would delete, but not what a build or an install brings back', async () => {
+  repo = await createRepo()
+  await repo.commit('.gitignore', '.env\nnode_modules/\ndist/\n.DS_Store\nlocal.db\n')
+  expect(await ignoredWork(repo.path)).toEqual([])
+  await mkdir(join(repo.path, 'node_modules', 'x'), { recursive: true })
+  await writeFile(join(repo.path, 'node_modules', 'x', 'i.js'), '')
+  await mkdir(join(repo.path, 'packages', 'a', 'node_modules'), { recursive: true })
+  await writeFile(join(repo.path, 'packages', 'a', 'node_modules', 'm.js'), '')
+  await mkdir(join(repo.path, 'dist'))
+  await writeFile(join(repo.path, 'dist', 'o.js'), '')
+  await writeFile(join(repo.path, '.DS_Store'), '')
+  expect(await ignoredWork(repo.path)).toEqual([])
+  await writeFile(join(repo.path, '.env'), 'SECRET=1\n')
+  await writeFile(join(repo.path, 'local.db'), '')
+  expect((await ignoredWork(repo.path)).sort()).toEqual(['.env', 'local.db'])
+})
+
+test('ignoredWork: a wholly ignored folder is tool output and does not count, a file ignored on its own does', async () => {
+  repo = await createRepo()
+  await repo.commit('.gitignore', '.superpowers\n.canopy/dev-user-data\n.env\n')
+  await mkdir(join(repo.path, '.superpowers', 'sdd'), { recursive: true })
+  await writeFile(join(repo.path, '.superpowers', 'sdd', 'progress.md'), '')
+  await mkdir(join(repo.path, '.canopy', 'dev-user-data'), { recursive: true })
+  await writeFile(join(repo.path, '.canopy', 'dev-user-data', 'state.json'), '{}')
+  expect(await ignoredWork(repo.path)).toEqual([])
+  await writeFile(join(repo.path, '.env'), 'SECRET=1\n')
+  expect(await ignoredWork(repo.path)).toEqual(['.env'])
 })
