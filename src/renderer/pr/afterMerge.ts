@@ -1,5 +1,5 @@
 import type { CanopyApi } from '../../shared/api'
-import type { CleanupStep, PrDetail, PrState } from '../../shared/pr'
+import type { AutoClosedEvent, CleanupOutcome, CleanupStep, PrDetail, PrState } from '../../shared/pr'
 import { errorText, plural, type linkedTicket } from './mergeModel'
 
 export interface AfterMergeDeps {
@@ -23,7 +23,7 @@ export interface AfterMergeInput {
 
 
 /** Moves the linked ticket to Done: a Linear issue by its status alone (never its description), a local one by its file. */
-async function ticketDone(t: NonNullable<AfterMergeInput['ticket']>, repo: string, api: AfterMergeDeps['api']): Promise<string> {
+export async function ticketDone(t: NonNullable<AfterMergeInput['ticket']>, repo: string, api: AfterMergeDeps['api']): Promise<string> {
   try {
     if (t.source === 'local') {
       await api.patchTicket(repo, t.id, { status: 'done' })
@@ -61,6 +61,38 @@ function stepLines(steps: CleanupStep[], switchedTo?: string): string[] {
   })
 }
 
+/** The lines of a cleanup that ended without asking anything. */
+export function outcomeLines(outcome: Exclude<CleanupOutcome, { kind: 'proposeRemoval' }>): string[] {
+  switch (outcome.kind) {
+    case 'dirty':
+      if (outcome.setAside) {
+        const files = outcome.files > 0 ? `${plural(outcome.files, 'fichier', 'non commité')} et des` : 'Des'
+        return [`${files} modifications mises de côté pour cette branche attendent : nettoyage local non fait`]
+      }
+      return [`${plural(outcome.files, 'fichier', 'non commité')} : nettoyage local non fait`]
+    case 'switched':
+      return stepLines(outcome.steps, outcome.branch)
+    case 'failed':
+      return stepLines(outcome.steps)
+  }
+}
+
+/** The lines of what the merged-PR watch did to a worktree whose PR GitHub merged outside the tab. */
+export function autoClosedLines(e: AutoClosedEvent): string[] {
+  const r = e.result
+  switch (r.kind) {
+    case 'removed': return [...stepLines(r.steps), 'Worktree supprimé', ...stepLines([r.local])]
+    case 'removeFailed': return [...stepLines(r.steps), `Worktree conservé : ${r.message}`]
+    case 'ahead': return ['Worktree conservé : des commits ont été faits après le merge']
+    default: return outcomeLines(r)
+  }
+}
+
+/** Whether this window lists the worktree at `cwd`: only such a window moves the ticket, the others just refresh. */
+export function shouldHandle(cwd: string, listed: string[]): boolean {
+  return listed.includes(cwd)
+}
+
 /**
  * What follows a merge started from the tab: the linked ticket goes to Done, then, box checked, the cleanup of §10 runs
  * in main. With no branch to go back to, the worktree's removal dialog opens (never for the main checkout) and the
@@ -79,15 +111,9 @@ export async function runAfterMerge(o: AfterMergeInput, deps: AfterMergeDeps): P
   }
   switch (outcome.kind) {
     case 'dirty':
-      if (outcome.setAside) {
-        const files = outcome.files > 0 ? `${plural(outcome.files, 'fichier', 'non commité')} et des` : 'Des'
-        return [...lines, `${files} modifications mises de côté pour cette branche attendent : nettoyage local non fait`]
-      }
-      return [...lines, `${plural(outcome.files, 'fichier', 'non commité')} : nettoyage local non fait`]
     case 'switched':
-      return [...lines, ...stepLines(outcome.steps, outcome.branch)]
     case 'failed':
-      return [...lines, ...stepLines(outcome.steps)]
+      return [...lines, ...outcomeLines(outcome)]
     case 'proposeRemoval': {
       lines.push(...stepLines(outcome.steps))
       // Main never proposes it for the main checkout; this guards it all the same.
