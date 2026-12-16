@@ -82,13 +82,14 @@ export function parseGroups(raw: unknown): WorktreeGroups {
     if (g.name.length === 0 || g.name.length > MAX_GROUP_NAME || g.name.trim() !== g.name) return fail()
     const key = g.name.toLowerCase()
     if (ids.has(g.id) || names.has(key)) return fail()
+    // Checked before the walk: a huge array is refused without reading it.
+    if (g.paths.length > MAX_GROUP_PATHS - seenPaths.size) return fail()
     ids.add(g.id)
     names.add(key)
     for (const p of g.paths) {
       if (!isPath(p) || seenPaths.has(p)) return fail()
       seenPaths.add(p)
     }
-    if (seenPaths.size > MAX_GROUP_PATHS) return fail()
     groups.push({ id: g.id, name: g.name, icon: g.icon, color: g.color, collapsed: g.collapsed, paths: [...g.paths] as string[] })
   }
   return { groups }

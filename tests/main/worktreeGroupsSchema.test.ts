@@ -87,4 +87,15 @@ describe('parseGroups', () => {
       expect(() => parseGroups(v)).toThrow('Groupes invalides')
     })
   }
+  it('rejects too many paths before reading any of them', () => {
+    // Reading an element would throw another error: the length alone must be enough.
+    const unread = (n: number): string[] => {
+      const paths = Array.from({ length: n }, (_, i) => `/q${i}`)
+      Object.defineProperty(paths, 0, { get: () => { throw new Error('read') } })
+      return paths
+    }
+    expect(() => parseGroups({ groups: [g({ paths: unread(2001) })] })).toThrow('Groupes invalides')
+    const first = Array.from({ length: 1500 }, (_, i) => `/p${i}`)
+    expect(() => parseGroups({ groups: [g({ paths: first }), g({ id: 'b', name: 'B', paths: unread(501) })] })).toThrow('Groupes invalides')
+  })
 })
