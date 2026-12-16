@@ -501,6 +501,47 @@ test('a long reply keeps the message it answers pinned on top, and a click goes 
   await expect(pinned).toHaveCount(0)
 })
 
+test('⌘F searches the whole conversation, wraps, and Escape closes', async () => {
+  await launch(true)
+  await send('long')
+  await expect(page.getByText('Réponse 400', { exact: true })).toBeVisible({ timeout: 20_000 })
+  const highlighted = (name: string): Promise<number> => page.evaluate((n) => CSS.highlights.get(n)?.size ?? 0, name)
+
+  await page.keyboard.press('Meta+f')
+  const field = page.getByLabel('Rechercher dans la conversation')
+  await expect(field).toBeFocused()
+  // The bar wraps its field: a zero-height anchor must not squash it.
+  const bar = (await page.getByRole('search').boundingBox())!
+  const box = (await field.boundingBox())!
+  expect(bar.height).toBeGreaterThan(box.height)
+  // "Réponse 5" and 50 to 59, without accent nor case.
+  await field.fill('REPONSE 5')
+  const count = page.getByTestId('conversation-search-count')
+  await expect(count).toHaveText('11 / 11')
+  await expect(page.getByText('Réponse 59', { exact: true })).toBeInViewport()
+  await expect.poll(() => highlighted('conversation-match-current')).toBe(1)
+
+  await field.press('Enter')
+  await expect(count).toHaveText('1 / 11')
+  await expect(page.getByText('Réponse 5', { exact: true })).toBeInViewport()
+  await expect.poll(() => highlighted('conversation-match-current')).toBe(1)
+  await field.press('Shift+Enter')
+  await expect(count).toHaveText('11 / 11')
+
+  await field.fill('introuvable')
+  await expect(count).toHaveText('Aucun résultat')
+  await expect.poll(() => highlighted('conversation-match')).toBe(0)
+
+  // Escape closes from any control of the bar, not only from its field.
+  await field.fill('REPONSE 5')
+  await page.getByRole('button', { name: 'Suivant' }).click()
+  await expect(count).toHaveText('1 / 11')
+  await page.keyboard.press('Escape')
+  await expect(field).toHaveCount(0)
+  await expect(composer()).toBeFocused()
+  expect(await page.evaluate(() => CSS.highlights.has('conversation-match-current'))).toBe(false)
+})
+
 test('going back to a later message does not pin the one before it', async () => {
   await launch(true)
   await send('long')

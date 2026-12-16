@@ -84,3 +84,19 @@ export type CleanupOutcome =
   | { kind: 'proposeRemoval'; steps: CleanupStep[] }
   /** A step failed: the later ones were skipped. */
   | { kind: 'failed'; steps: CleanupStep[] }
+
+/** `worktree:autoClosed`: what the merged-PR watch did to a worktree whose PR GitHub merged outside the tab. */
+export interface AutoClosedEvent {
+  repo: string
+  cwd: string
+  number: number
+  branch: string
+  result:
+    | { kind: 'removed'; steps: CleanupStep[]; local: CleanupStep }
+    | { kind: 'removeFailed'; steps: CleanupStep[]; message: string }
+    /** Files git ignores would go with the worktree (a `.env`, a local database): kept. */
+    | { kind: 'ignored'; steps: CleanupStep[]; files: string[] }
+    /** HEAD went past the merged head: the branch was taken up again. */
+    | { kind: 'ahead' }
+    | Exclude<CleanupOutcome, { kind: 'proposeRemoval' }>
+}
