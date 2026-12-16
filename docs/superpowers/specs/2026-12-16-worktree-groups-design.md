@@ -143,6 +143,6 @@ Un chemin appartient à au plus un groupe (doublon lu sur disque : la première 
 ## Laissé au builder
 
 - Store dédié ou extension de `useApp`.
-- Dessin des 16 icônes (SVG inline, même trait que les icônes existantes de `WorktreeList.tsx`) et valeurs des 8 jetons de couleur par thème.
+- Dessin des 16 icônes (SVG inline, même trait que les icônes existantes de `WorktreeList.tsx`) et valeurs des 8 jetons de couleur.
 - Style des en-têtes, de l'indicateur d'insertion, du panneau icône/couleur et des menus flottants, dans l'esprit de `.wt-section`.
 - Découpage de `WorktreeList.tsx` en sous-composants (`GroupHeader`, `GroupLookPicker`, `MoveMenu`…).
