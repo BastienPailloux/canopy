@@ -133,7 +133,7 @@ async function onAutoClosed(payload: unknown): Promise<void> {
     const ticket = linkedTicket(e.branch, useLinear.getState().links, tickets)
     if (ticket) lines.unshift(await ticketDone(ticket, e.repo, window.canopy))
   }
-  useMerge.setState((m) => ({ results: { ...m.results, [key]: { cwd: e.cwd, number: e.number, title: '', base: '', how: 'Mergée sur GitHub', lines } }, notice: key }))
+  useMerge.setState((m) => ({ results: { ...m.results, [key]: { cwd: e.cwd, number: e.number, title: `Branche ${e.branch}`, base: '', how: 'Mergée sur GitHub', lines } }, notice: key }))
   if (e.result.kind === 'removed') forget(e.cwd)
   await rescan(e.repo)
 }

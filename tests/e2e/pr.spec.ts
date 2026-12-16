@@ -456,6 +456,8 @@ test('a PR merged on GitHub closes its worktree', async () => {
   await expect(row(BRANCH)).toHaveCount(0, { timeout: 15_000 })
   await expect.poll(localBranches).not.toContain(BRANCH)
   await expect(notice()).toContainText('Mergée sur GitHub')
+  // Several may close at once: each says which branch it was.
+  await expect(notice()).toContainText(BRANCH)
   await expect(notice()).toContainText('Worktree supprimé')
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   expect((await loggedActions()).map((l) => l.action.type)).toEqual(['deleteRemoteBranch'])
