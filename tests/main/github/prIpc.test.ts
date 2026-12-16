@@ -83,6 +83,7 @@ describe('fixture', () => {
 
 describe('registerPrIpc', () => {
   const setup = (branch: string | null = 'feat/x', findError?: Error, lock: CwdLock = createCwdLock()) => {
+    const failAct = { value: false }
     const handlers = new Map<string, (...a: unknown[]) => unknown>()
     const calls: unknown[][] = []
     const changed: string[] = []
@@ -93,7 +94,7 @@ describe('registerPrIpc', () => {
       failedLog: async (cwd, r, j) => { calls.push(['log', cwd, r, j]); return 'l' },
       remoteTip: async () => { throw new Error('x') },
       branchStates: async () => null,
-      act: async (cwd, n, a) => { calls.push(['act', cwd, n, a]); return { ok: true } },
+      act: async (cwd, n, a) => { calls.push(['act', cwd, n, a]); if (failAct.value) throw new Error('refusé'); return { ok: true } },
     }
     const watched: unknown[][] = []
     const autoMerges = { watch: (cwd: string, e: unknown) => { watched.push([cwd, e]) } }
@@ -103,7 +104,7 @@ describe('registerPrIpc', () => {
       handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => branch, onPrStateChanged: (cwd) => { changed.push(cwd) },
       store: {} as never, trusted: async () => false, autoMerges
     })
-    return { call: (n: string, ...a: unknown[]) => handlers.get(n)!(...a), calls, changed, watched }
+    return { call: (n: string, ...a: unknown[]) => handlers.get(n)!(...a), calls, changed, watched, failAct }
   }
 
   it('marks a merge or an auto-merge sent from the tab before gh runs it', async () => {
@@ -116,9 +117,20 @@ describe('registerPrIpc', () => {
     await s.call('pr:act', '/abs/wt', 87, { type: 'autoMerge', enable: true, method: 'squash', subject: 's', body: '', headOid: oid })
     expect(s.calls[0]).toEqual(['tabMerge', '/abs/wt', 87])
     s.calls.length = 0
-    await s.call('pr:act', '/abs/wt', 87, { type: 'autoMerge', enable: false, method: 'squash', subject: '', body: '', headOid: oid })
     await s.call('pr:act', '/abs/wt', 87, { type: 'comment', body: 'x' })
     expect(s.calls.filter((c) => c[0] === 'tabMerge')).toEqual([])
+  })
+
+  it('drops the mark when gh refuses the merge, or when the auto-merge is turned off', async () => {
+    const s = setup()
+    const oid = 'a'.repeat(40)
+    s.failAct.value = true
+    await expect(s.call('pr:act', '/abs/wt', 87, { type: 'merge', method: 'squash', subject: 's', body: '', headOid: oid })).rejects.toThrow()
+    expect(s.calls.filter((c) => c[0] === 'tabMerge')).toEqual([['tabMerge', '/abs/wt', 87], ['tabMerge', '/abs/wt', null]])
+    s.failAct.value = false
+    s.calls.length = 0
+    await s.call('pr:act', '/abs/wt', 87, { type: 'autoMerge', enable: false, method: 'squash', subject: '', body: '', headOid: oid })
+    expect(s.calls.filter((c) => c[0] === 'tabMerge')).toEqual([['tabMerge', '/abs/wt', null]])
   })
 
   it('refuses a cleanup while another one holds the worktree', async () => {
