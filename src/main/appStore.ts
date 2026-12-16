@@ -41,6 +41,8 @@ interface State {
   branchHistory: Record<string, string[]>
   /** Auto-merges enabled from the PR tab and still pending, by worktree. */
   autoMerges: Record<string, AutoMergeEntry>
+  /** The PR last merged (or put on auto-merge) from the tab, by worktree: the merged-PR watch leaves it to the tab. */
+  tabMerges: Record<string, number>
   /** « Tester la PR » config set in the settings, by main worktree root. Replaces `.canopy/config.json`. */
   launchConfigs: Record<string, CanopyConfig>
   /** Worktree last selected in each recent folder. */
@@ -59,7 +61,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /** Validates each field on its own: a bad field resets to its default, the rest is kept. */
 function sanitize(raw: unknown): State {
-  const state: State = { recentRepos: [], approvedConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, launchConfigs: {}, lastEntries: {}, prefs: {} }
+  const state: State = { recentRepos: [], approvedConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, tabMerges: {}, launchConfigs: {}, lastEntries: {}, prefs: {} }
   if (!isRecord(raw)) return state
   if (Array.isArray(raw.recentRepos)) {
     state.recentRepos = [...new Set(raw.recentRepos.filter((r): r is string => typeof r === 'string'))].slice(0, MAX_RECENT)
@@ -112,6 +114,11 @@ function sanitize(raw: unknown): State {
         typeof e.branch === 'string' && e.branch !== '' && typeof e.headOid === 'string' && e.headOid !== '' && typeof e.cleanup === 'boolean') {
         state.autoMerges[wt] = { number: e.number, branch: e.branch, headOid: e.headOid, cleanup: e.cleanup }
       }
+    }
+  }
+  if (isRecord(raw.tabMerges)) {
+    for (const [wt, n] of Object.entries(raw.tabMerges)) {
+      if (isAbsolute(wt) && typeof n === 'number' && Number.isSafeInteger(n) && n > 0) state.tabMerges[wt] = n
     }
   }
   if (isRecord(raw.launchConfigs)) {
@@ -260,6 +267,22 @@ export class AppStore {
       delete this.state.autoMerges[worktree]
     } else {
       this.state.autoMerges[worktree] = { ...entry }
+    }
+    this.save()
+  }
+
+  /** The PR merged from the tab in `worktree`, if any. */
+  tabMerge(worktree: string): number | undefined {
+    return Object.hasOwn(this.state.tabMerges, worktree) ? this.state.tabMerges[worktree] : undefined
+  }
+
+  /** Remembers the PR merged from the tab in `worktree`, or forgets it with null. */
+  setTabMerge(worktree: string, number: number | null): void {
+    if (number === null) {
+      if (!Object.hasOwn(this.state.tabMerges, worktree)) return
+      delete this.state.tabMerges[worktree]
+    } else {
+      this.state.tabMerges[worktree] = number
     }
     this.save()
   }

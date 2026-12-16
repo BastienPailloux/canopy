@@ -97,11 +97,27 @@ describe('registerPrIpc', () => {
     const watched: unknown[][] = []
     const autoMerges = { watch: (cwd: string, e: unknown) => { watched.push([cwd, e]) } }
     registerPrIpc({
+      onTabMerge: (cwd, n) => { calls.push(['tabMerge', cwd, n]) },
       handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => branch, onPrStateChanged: (cwd) => { changed.push(cwd) },
       store: {} as never, trusted: async () => false, autoMerges
     })
     return { call: (n: string, ...a: unknown[]) => handlers.get(n)!(...a), calls, changed, watched }
   }
+
+  it('marks a merge or an auto-merge sent from the tab before gh runs it', async () => {
+    const s = setup()
+    const oid = 'a'.repeat(40)
+    await s.call('pr:act', '/abs/wt', 87, { type: 'merge', method: 'squash', subject: 's', body: '', headOid: oid })
+    expect(s.calls.slice(0, 2).map((c) => c[0])).toEqual(['tabMerge', 'act'])
+    expect(s.calls[0]).toEqual(['tabMerge', '/abs/wt', 87])
+    s.calls.length = 0
+    await s.call('pr:act', '/abs/wt', 87, { type: 'autoMerge', enable: true, method: 'squash', subject: 's', body: '', headOid: oid })
+    expect(s.calls[0]).toEqual(['tabMerge', '/abs/wt', 87])
+    s.calls.length = 0
+    await s.call('pr:act', '/abs/wt', 87, { type: 'autoMerge', enable: false, method: 'squash', subject: '', body: '', headOid: oid })
+    await s.call('pr:act', '/abs/wt', 87, { type: 'comment', body: 'x' })
+    expect(s.calls.filter((c) => c[0] === 'tabMerge')).toEqual([])
+  })
 
   it('finds by the current branch, null when detached', async () => {
     const s = setup()
@@ -157,7 +173,7 @@ describe('registerPrIpc cleanup handlers', () => {
     const watched: unknown[][] = []
     const gateway = { act: async () => { throw new Error('must not run') } } as unknown as PrGateway
     registerPrIpc({
-      handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => null, onPrStateChanged: () => {},
+      handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => null, onPrStateChanged: () => {}, onTabMerge: () => {},
       store: {} as never, trusted: async () => false,
       autoMerges: { watch: (cwd, e) => { watched.push([cwd, e]) } }
     })

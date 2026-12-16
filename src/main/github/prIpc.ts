@@ -160,6 +160,8 @@ export interface PrIpcDeps {
   /** Whether the repo config at `cwd` was approved: its hooks may run on the cleanup's switch. */
   trusted: (cwd: string) => Promise<boolean>
   autoMerges: Pick<AutoMergeWatch, 'watch'>
+  /** A merge or an auto-merge sent from the tab: the merged-PR watch leaves its cleanup to the tab. */
+  onTabMerge: (cwd: string, number: number) => void
 }
 
 const STATE_CHANGING = new Set<PrAction['type']>(['merge', 'close', 'reopen'])
@@ -194,6 +196,8 @@ export function registerPrIpc(d: PrIpcDeps): void {
     assertCwd(cwd)
     assertNumber(number)
     const a = parsePrAction(action)
+    // Before gh: the watch must never see this merge without the mark.
+    if (a.type === 'merge' || (a.type === 'autoMerge' && a.enable)) d.onTabMerge(cwd, number)
     const result = await d.gateway.act(cwd, number, a)
     if (STATE_CHANGING.has(a.type)) await d.onPrStateChanged(cwd)
     return result

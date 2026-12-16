@@ -185,7 +185,7 @@ export function registerIpc(
   registerPrIpc({
     handle: (name, fn) => { ipcMain.handle(name, (_e, ...args: unknown[]) => fn(...args)) },
     gateway: prGateway, currentBranch, onPrStateChanged: async (cwd) => { prs.expire(await mainWorktreeRoot(cwd).catch(() => cwd)) },
-    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges
+    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges, onTabMerge: (cwd, n) => store.setTabMerge(cwd, n)
   })
   const orphans = new OrphanTracker()
   const live: LiveProcesses = {
@@ -393,6 +393,7 @@ export function registerIpc(
     await removeAndStop(repo, path, force === true, live, removeWorktree)
     store.forgetBranchHistory(path)
     store.setAutoMerge(path, null)
+    store.setTabMerge(path, null)
     clearSharedReads()
   })
 

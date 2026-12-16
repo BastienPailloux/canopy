@@ -370,6 +370,25 @@ describe('autoMerges', () => {
   })
 })
 
+describe('tabMerges', () => {
+  it('remembers the PR merged from the tab across a reload, and forgets it with null', () => {
+    const s = new AppStore(file)
+    s.setTabMerge('/w', 87)
+    expect(new AppStore(file).tabMerge('/w')).toBe(87)
+    s.setTabMerge('/w', null)
+    expect(new AppStore(file).tabMerge('/w')).toBeUndefined()
+  })
+
+  it('drops a malformed entry', () => {
+    writeFileSync(file, JSON.stringify({ tabMerges: { '/w': 'x', '/v': -1, rel: 3, '/ok': 4 } }))
+    const s = new AppStore(file)
+    expect(s.tabMerge('/w')).toBeUndefined()
+    expect(s.tabMerge('/v')).toBeUndefined()
+    expect(s.tabMerge('rel')).toBeUndefined()
+    expect(s.tabMerge('/ok')).toBe(4)
+  })
+})
+
 describe('launchConfigs', () => {
   it('keeps a launch config per repo, and forgets it with null', () => {
     const a = new AppStore(file)
