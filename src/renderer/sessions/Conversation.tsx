@@ -5,7 +5,7 @@ import { PermissionCard } from './PermissionCard'
 import { pinnedLabel, pinnedUserIndex } from './pinnedPrompt'
 import { QuestionCard, questionsOf } from './QuestionCard'
 import { interrupt, type SessionTab, useSessions } from './sessionStore'
-import { FOLLOW_PX, stillFollowing } from './follow'
+import { followAfterScroll, followAfterWheel, stillFollowing } from './follow'
 import { ToolCard } from './ToolCard'
 import type { TranscriptItem } from './transcript'
 
@@ -99,10 +99,14 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
   const onScroll = (): void => {
     const el = scroller.current
     if (!el) return
-    following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX
+    following.current = followAfterScroll(following.current, el)
     // The rendered range may still be stale here, measurements are not.
     const row = rows.getVirtualItemForOffset(el.scrollTop)
     setPinned(row ? pinnedUserIndex(items, [row], el.scrollTop) : undefined)
+  }
+
+  const onWheel = (event: React.WheelEvent): void => {
+    following.current = followAfterWheel(following.current, event.deltaY)
   }
 
   const goToPinned = (): void => {
@@ -115,7 +119,7 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
 
   return (
     <>
-      <div className="conversation" ref={scroller} onScroll={onScroll} data-testid="conversation">
+      <div className="conversation" ref={scroller} onScroll={onScroll} onWheel={onWheel} data-testid="conversation">
         {pinnedItem?.kind === 'user' && (
           <div className="pinned-prompt-anchor">
             <button type="button" className="pinned-prompt" data-testid="pinned-prompt"

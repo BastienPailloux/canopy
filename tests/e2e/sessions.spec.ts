@@ -449,6 +449,27 @@ test('a long conversation keeps few rows in the page and follows the end', async
   expect(messages).toEqual([])
 })
 
+test('a few small wheel steps up while Claude answers keep the conversation where the user left it', async () => {
+  await launch(true)
+  await send('long')
+  await expect(page.getByText('Réponse 400', { exact: true })).toBeVisible({ timeout: 20_000 })
+  await expect.poll(() => page.evaluate((r) => window.canopy.sessionActivity(r), repo.path)).toBe('idle')
+  await send('lent')
+  await expect(page.getByText('mot1', { exact: false })).toBeVisible()
+
+  const conversation = page.getByTestId('conversation')
+  await conversation.hover()
+  // A trackpad moves a few pixels per event, less than the follow distance each time.
+  for (let i = 0; i < 6; i++) {
+    await page.mouse.wheel(0, -10)
+    await page.waitForTimeout(80)
+  }
+  await expect(page.getByText(/mot40/)).toBeAttached({ timeout: 10_000 })
+  await page.waitForTimeout(200)
+  const distance = await conversation.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)
+  expect(distance).toBeGreaterThan(20)
+})
+
 test('a long reply keeps the message it answers pinned on top, and a click goes back to it', async () => {
   await launch(true)
   await send('long')
