@@ -54,3 +54,15 @@ test('ignoredWork: files git ignores that a removal would delete, but not what a
   await writeFile(join(repo.path, 'local.db'), '')
   expect((await ignoredWork(repo.path)).sort()).toEqual(['.env', 'local.db'])
 })
+
+test('ignoredWork: a wholly ignored folder is tool output and does not count, a file ignored on its own does', async () => {
+  repo = await createRepo()
+  await repo.commit('.gitignore', '.superpowers\n.canopy/dev-user-data\n.env\n')
+  await mkdir(join(repo.path, '.superpowers', 'sdd'), { recursive: true })
+  await writeFile(join(repo.path, '.superpowers', 'sdd', 'progress.md'), '')
+  await mkdir(join(repo.path, '.canopy', 'dev-user-data'), { recursive: true })
+  await writeFile(join(repo.path, '.canopy', 'dev-user-data', 'state.json'), '{}')
+  expect(await ignoredWork(repo.path)).toEqual([])
+  await writeFile(join(repo.path, '.env'), 'SECRET=1\n')
+  expect(await ignoredWork(repo.path)).toEqual(['.env'])
+})

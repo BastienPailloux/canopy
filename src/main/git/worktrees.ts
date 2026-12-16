@@ -148,12 +148,14 @@ const REGENERABLE_DIRS = new Set([
 const REGENERABLE_FILE = /(^\.DS_Store$|\.tsbuildinfo$|\.pyc$)/
 
 /**
- * Files git ignores in the worktree at `cwd`, other than what an install or a build brings back. `git worktree remove`
- * deletes them without `--force`, and no status shows them: a `.env` typed by hand would be lost.
+ * Files git ignores one by one in the worktree at `cwd` (a `.env` typed by hand, a local database), other than what an
+ * install or a build brings back: `git worktree remove` deletes them without `--force`, and no status shows them. A
+ * folder ignored as a whole (`.superpowers/`, `.canopy/dev-user-data/`) is tool output or a cache: left out, or
+ * nearly every worktree would be kept. `--untracked-files=all` only runs once a removal is due.
  */
 export async function ignoredWork(cwd: string): Promise<string[]> {
   const out = await git(cwd, ['status', '--porcelain', '--ignored=matching', '--untracked-files=all', '-z'])
-  return out.split('\0').filter((e) => e.startsWith('!! ')).map((e) => e.slice(3).replace(/\/$/, '')).filter((path) => {
+  return out.split('\0').filter((e) => e.startsWith('!! ') && !e.endsWith('/')).map((e) => e.slice(3)).filter((path) => {
     const parts = path.split('/')
     return !parts.some((p) => REGENERABLE_DIRS.has(p)) && !REGENERABLE_FILE.test(parts[parts.length - 1])
   })

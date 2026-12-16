@@ -119,6 +119,8 @@ describe('createMergedWatch', () => {
     await w.poll()
     expect(named('cleanup')).toEqual([])
     expect(events).toEqual([])
+    await w.poll()
+    expect(named('find').length).toBe(1)
   })
 
   it('keeps a worktree with commits after the merge', async () => {
@@ -175,6 +177,20 @@ describe('createMergedWatch', () => {
     await w.poll()
     expect(named('find').length).toBe(1)
     list = [list[0], { ...list[1], head: 'c'.repeat(40) }]
+    await w.poll()
+    expect(named('find').length).toBe(2)
+  })
+
+  it('handles a kept worktree again once its HEAD moves back to the merged head', async () => {
+    ancestor = false
+    const w = createMergedWatch(deps())
+    w.addRepo('/r')
+    await w.poll()
+    expect(events).toEqual([event({ kind: 'ahead' })])
+    ancestor = true
+    list = [list[0], { ...list[1], head: 'c'.repeat(40) }]
+    await w.poll()
+    expect(named('cleanup').length).toBe(1)
     await w.poll()
     expect(named('find').length).toBe(2)
   })

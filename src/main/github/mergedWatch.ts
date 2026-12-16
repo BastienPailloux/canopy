@@ -56,13 +56,12 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
 /**
  * Closes the worktrees whose PR GitHub merged outside the tab: the cleanup of a tab merge, without its dialog. What
  * the tab merged is left to the tab, whose box and dialog the user answers. A worktree whose HEAD went past the merged
- * head is kept: its branch was taken up again. Each PR head is tried once per run, whatever came of it, so a worktree
- * kept for its local work is not reported every minute; a restart tries it once more.
+ * head is kept: its branch was taken up again. A worktree is handled once per HEAD, whatever came of it, so one kept
+ * for its local work is neither reported nor asked to gh every minute; a new HEAD, or a restart, tries it again.
  */
 export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
   const repos = new Set<string>()
-  const tried = new Set<string>()
-  /** Worktrees already handled at this HEAD: kept ones are not asked to gh again every minute, until HEAD moves. */
+  /** Worktrees already handled, by path, branch and HEAD. */
   const settled = new Set<string>()
   let running: Promise<void> | null = null
 
@@ -90,19 +89,18 @@ export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
     if (settled.has(at)) return
     // offline, or a newer PR of the reused branch: asked again next poll
     const pr = await d.gateway.find(w.path, branch)
-    if (pr === null || pr.state !== 'merged' || d.store.tabMerge(w.path) === pr.number) return
+    if (pr === null || pr.state !== 'merged') return
+    // The tab's, box unchecked or dialog cancelled: never asked again at this HEAD.
+    if (d.store.tabMerge(w.path) === pr.number) {
+      settled.add(at)
+      return
+    }
     const detail = await d.gateway.view(w.path, pr.number)
     if (detail.state !== 'merged' || detail.number !== pr.number || detail.head !== branch) return
-    const key = `${w.path}#${pr.number}#${detail.headOid}`
-    if (tried.has(key)) return
-    tried.add(key)
     const req = { number: pr.number, branch, headOid: detail.headOid }
     const result = await d.lock.tryRun(w.path, () => close(repo, w.path, req))
     // Another cleanup holds it, or the merged head is not fetched: tried again next poll.
-    if (result === null) {
-      tried.delete(key)
-      return
-    }
+    if (result === null) return
     settled.add(at)
     const event: AutoClosedEvent = { repo, cwd: w.path, number: pr.number, branch, result }
     d.broadcast('worktree:autoClosed', event)
