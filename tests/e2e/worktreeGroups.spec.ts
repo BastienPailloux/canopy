@@ -161,6 +161,25 @@ test.describe('single repo', () => {
     await expect(group('Bloqué').getByTestId('group-count')).toHaveText('0')
   })
 
+  test('a closed menu gives the focus back to what opened it', async () => {
+    await newGroup('Bloqué')
+    await row('feat-a').focus()
+    await row('feat-a').click({ button: 'right' })
+    await expect(moveMenu().getByRole('menuitemradio').first()).toBeFocused()
+    // The row moves into the group, rendered anew there: the focus finds it again.
+    await page.keyboard.press('Enter')
+    await expect(group('Bloqué').getByTestId('worktree')).toHaveText(/feat-a/)
+    await expect(row('feat-a')).toBeFocused()
+
+    const actions = group('Bloqué').getByRole('button', { name: 'Actions du groupe Bloqué' })
+    await group('Bloqué').getByTestId('group-header').hover()
+    await actions.click()
+    await expect(page.getByTestId('group-menu').getByRole('menuitem').first()).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('group-menu')).toHaveCount(0)
+    await expect(actions).toBeFocused()
+  })
+
   test('« Nouveau groupe… » in the move menu creates a group around the worktree', async () => {
     await row('feat-b').click({ button: 'right' })
     await moveMenu().getByRole('menuitem', { name: 'Nouveau groupe…' }).click()
