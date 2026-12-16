@@ -24,7 +24,7 @@ import { GroupLookPicker } from './GroupLookPicker'
 import { MoveMenu } from './MoveMenu'
 import type { Anchor } from './Popover'
 import { updateGroups, useGroups } from './groupStore'
-import { createGroup, deleteGroup, groupStatus, isGroupable, layoutGroups, moveGroup, moveTo, renameGroup, setCollapsed, setLook, toggleGroup, type GroupSection } from './worktreeGroups'
+import { canCreateGroup, createGroup, deleteGroup, GROUP_LIMIT, groupStatus, isGroupable, layoutGroups, moveGroup, moveTo, nameError, renameGroup, setCollapsed, setLook, toggleGroup, type GroupSection } from './worktreeGroups'
 
 const plusIcon = (
   <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -221,6 +221,7 @@ function GroupBlock(props: {
   onToggle: () => void
   onEdit: () => void
   onRename: (name: string | null) => void
+  nameError: (name: string) => string | null
   onMenu: (at: Anchor) => void
 }): React.JSX.Element {
   const { group, entries: members } = props.section
@@ -238,7 +239,7 @@ function GroupBlock(props: {
           : <div className="wt-group-sep" aria-hidden="true" />
       ) : (
         <GroupHeader group={group} count={members.length} status={props.status} active={props.active} editing={props.editing} ready={props.ready}
-          onToggle={props.onToggle} onEdit={props.onEdit} onRename={props.onRename} onMenu={props.onMenu}
+          onToggle={props.onToggle} onEdit={props.onEdit} onRename={props.onRename} nameError={props.nameError} onMenu={props.onMenu}
           drag={fixed ? undefined : { handleRef: sortable.setActivatorNodeRef, attributes: sortable.attributes, listeners: sortable.listeners }} />
       )}
       {!group.collapsed && (
@@ -365,7 +366,8 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
         <span className="title">Worktrees · {workspace.entries.length}</span>
         <span className="sidebar-actions">
           {!rail && (
-            <button className="icon-btn" aria-label="Nouveau groupe" title="Nouveau groupe" data-testid="group-new" disabled={!ready} onClick={() => newGroup()}>{folderPlusIcon}</button>
+            <button className="icon-btn" aria-label="Nouveau groupe" title={canCreateGroup(groups) ? 'Nouveau groupe' : GROUP_LIMIT} data-testid="group-new"
+              disabled={!ready || !canCreateGroup(groups)} onClick={() => newGroup()}>{folderPlusIcon}</button>
           )}
           <button className="icon-btn" aria-label="Nouveau worktree" onClick={() => setDialog('new-worktree')}>{plusIcon}</button>
         </span>
@@ -409,6 +411,7 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
                     setEditing(null)
                     if (name !== null) updateGroups((g) => renameGroup(g, group.id, name))
                   }}
+                  nameError={(name) => nameError(useGroups.getState().groups, group.id, name)}
                   onMenu={(at) => openGroupMenu(group.id, at)} />
               )
             })}

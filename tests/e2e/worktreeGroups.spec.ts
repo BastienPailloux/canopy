@@ -123,25 +123,42 @@ test.describe('single repo', () => {
     await expect(group('Bloqué').getByTestId('drop-hint')).toHaveText('Glisse un worktree ici')
   })
 
-  test('an invalid rename keeps the old name', async () => {
+  test('an invalid rename keeps the field open and says why', async () => {
     await newGroup('Bloqué')
     await newGroup('Autre')
+    const input = page.getByTestId('group-name-input')
+    const error = page.getByTestId('group-name-error')
 
     await group('Bloqué').getByTestId('group-name').dblclick()
-    await page.getByTestId('group-name-input').fill('')
-    await page.getByTestId('group-name-input').press('Enter')
-    await expect(page.getByTestId('group-name').first()).toHaveText('Bloqué')
+    await input.fill('  ')
+    await input.press('Enter')
+    await expect(error).toHaveText('Le nom ne peut pas être vide')
+    await expect(input).toBeFocused()
+    await expect(input).toHaveAttribute('aria-invalid', 'true')
+
+    await input.fill('autre')
+    await input.press('Enter')
+    await expect(error).toHaveText('Un groupe porte déjà ce nom')
+    await expect(input).toBeFocused()
+    // Escape cancels.
+    await input.press('Escape')
+    await expect(input).toHaveCount(0)
+    await expect(page.getByTestId('group-name')).toHaveText(['Bloqué', 'Autre'])
 
     await groupMenu('Bloqué', 'Renommer')
-    await page.getByTestId('group-name-input').fill('autre')
-    await page.getByTestId('group-name-input').press('Enter')
+    await input.fill('Ailleurs')
+    await input.press('Escape')
     await expect(page.getByTestId('group-name')).toHaveText(['Bloqué', 'Autre'])
 
-    // Escape cancels.
+    // A valid name after an invalid one is kept.
     await group('Bloqué').getByTestId('group-name').dblclick()
-    await page.getByTestId('group-name-input').fill('Ailleurs')
-    await page.getByTestId('group-name-input').press('Escape')
-    await expect(page.getByTestId('group-name')).toHaveText(['Bloqué', 'Autre'])
+    await input.fill('')
+    await input.press('Enter')
+    await expect(error).toBeVisible()
+    await input.fill('Bloqué net')
+    await input.press('Enter')
+    await expect(input).toHaveCount(0)
+    await expect(page.getByTestId('group-name')).toHaveText(['Bloqué net', 'Autre'])
   })
 
   test('moves a worktree with the menu', async () => {
@@ -196,6 +213,18 @@ test.describe('single repo', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('group-menu')).toHaveCount(0)
     await expect(other).toBeFocused()
+  })
+
+  test('« Nouveau groupe » is disabled at 50 groups', async () => {
+    const groups = Array.from({ length: 50 }, (_, i) => ({ id: `g${i}`, name: `G${i}`, icon: 'folder', color: 'gray', collapsed: true, paths: [] }))
+    await closeApp(app!)
+    await writeFile(join(userData, 'state.json'), JSON.stringify({ recentRepos: [repo.path], ports: {}, prefs: {}, worktreeGroups: { [repo.path]: { groups } } }))
+    await relaunch()
+    await expect(page.getByTestId('group')).toHaveCount(50, { timeout: 20_000 })
+    await expect(page.getByTestId('group-new')).toBeDisabled()
+    await expect(page.getByTestId('group-new')).toHaveAttribute('title', '50 groupes au plus')
+    await row('feat-a').click({ button: 'right' })
+    await expect(moveMenu().getByRole('menuitem', { name: 'Nouveau groupe…' })).toBeDisabled()
   })
 
   test('« Nouveau groupe… » in the move menu creates a group around the worktree', async () => {

@@ -15,9 +15,21 @@ export function defaultGroupName(g: WorktreeGroups): string {
   for (let n = 2; ; n++) if (!taken(g, `${DEFAULT_NAME} ${n}`)) return `${DEFAULT_NAME} ${n}`
 }
 
+export const canCreateGroup = (g: WorktreeGroups): boolean => g.groups.length < MAX_GROUPS
+/** Why « Nouveau groupe » is off once `canCreateGroup` is false. */
+export const GROUP_LIMIT = `${MAX_GROUPS} groupes au plus`
+
+/** Why `name` cannot be the name of group `id`, or `null` when it can. */
+export function nameError(g: WorktreeGroups, id: string, name: string): string | null {
+  const n = name.trim()
+  if (!n) return 'Le nom ne peut pas être vide'
+  if (n.length > MAX_GROUP_NAME) return `${MAX_GROUP_NAME} caractères au plus`
+  return taken(g, n, id) ? 'Un groupe porte déjà ce nom' : null
+}
+
 /** Names that the main-process validator would refuse fall back to the default one. */
 export function createGroup(g: WorktreeGroups, id: string, name?: string): WorktreeGroups {
-  if (g.groups.length >= MAX_GROUPS) return g
+  if (!canCreateGroup(g)) return g
   const wanted = name?.trim() ?? ''
   const final = wanted && wanted.length <= MAX_GROUP_NAME && !taken(g, wanted) ? wanted : defaultGroupName(g)
   return { groups: [...g.groups, { id, name: final, icon: 'folder', color: 'gray', collapsed: false, paths: [] }] }
@@ -31,8 +43,8 @@ const update = (g: WorktreeGroups, id: string, change: (x: WorktreeGroup) => Wor
 }
 
 export function renameGroup(g: WorktreeGroups, id: string, name: string): WorktreeGroups | null {
+  if (nameError(g, id, name) !== null) return null
   const n = name.trim()
-  if (!n || n.length > MAX_GROUP_NAME || taken(g, n, id)) return null
   return update(g, id, (x) => (x.name === n ? x : { ...x, name: n }))
 }
 

@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { DraggableAttributes, DraggableSyntheticListeners } from '@dnd-kit/core'
 import type { WorktreeStatus } from '../../shared/types'
 import type { WorktreeGroup } from '../../shared/worktreeGroups'
@@ -32,22 +32,37 @@ export interface HeaderDrag {
   listeners: DraggableSyntheticListeners
 }
 
-/** Enter or leaving the field keeps the name, Escape drops it. */
-function NameInput(props: { name: string; onDone: (name: string | null) => void }): React.JSX.Element {
+/**
+ * Enter keeps a valid name; a refused one leaves the field open with the reason. Leaving the field keeps a valid name
+ * and drops a refused one, Escape drops it.
+ */
+function NameInput(props: { name: string; check: (name: string) => string | null; onDone: (name: string | null) => void }): React.JSX.Element {
   // Unmounting after Enter or Escape may still fire a blur: only the first outcome counts.
   const done = useRef(false)
+  const [error, setError] = useState<string | null>(null)
+  const errorId = useId()
   const finish = (name: string | null): void => {
     if (done.current) return
     done.current = true
     props.onDone(name)
   }
   return (
-    <input className="wt-group-input" data-testid="group-name-input" aria-label="Nom du groupe" defaultValue={props.name} maxLength={60}
-      autoFocus onFocus={(e) => e.currentTarget.select()} onBlur={(e) => finish(e.currentTarget.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') { e.preventDefault(); finish(e.currentTarget.value) }
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null) }
-      }} />
+    <>
+      <input className="wt-group-input" data-testid="group-name-input" aria-label="Nom du groupe" defaultValue={props.name} maxLength={60}
+        aria-invalid={error !== null || undefined} aria-describedby={error !== null ? errorId : undefined}
+        autoFocus onFocus={(e) => e.currentTarget.select()} onChange={() => setError(null)}
+        onBlur={(e) => finish(props.check(e.currentTarget.value) === null ? e.currentTarget.value : null)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            const refused = props.check(e.currentTarget.value)
+            if (refused === null) finish(e.currentTarget.value)
+            else setError(refused)
+          }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null) }
+        }} />
+      {error !== null && <span className="wt-group-error" id={errorId} role="alert" data-testid="group-name-error">{error}</span>}
+    </>
   )
 }
 
@@ -64,6 +79,8 @@ export function GroupHeader(props: {
   onToggle: () => void
   onEdit: () => void
   onRename: (name: string | null) => void
+  /** Why a name would be refused, `null` when it would be kept. */
+  nameError: (name: string) => string | null
   onMenu: (at: Anchor) => void
   /** Absent when the group cannot be dragged. */
   drag?: HeaderDrag
@@ -82,7 +99,7 @@ export function GroupHeader(props: {
         <GroupIconMark icon={group.icon} color={group.color} />
       </button>
       {props.editing ? (
-        <NameInput name={group.name} onDone={props.onRename} />
+        <NameInput name={group.name} check={props.nameError} onDone={props.onRename} />
       ) : (
         <span className="wt-group-name" data-testid="group-name" title={group.name} onDoubleClick={() => { if (props.ready) props.onEdit() }}>{group.name}</span>
       )}

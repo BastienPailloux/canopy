@@ -523,6 +523,14 @@ input:focus-visible {
   font-size: 12px;
   font-weight: 600;
 }
+.wt-group-head:has(.wt-group-error) { flex-wrap: wrap; }
+.wt-group-error {
+  flex: 1 0 100%;
+  order: 10;
+  padding: 0 6px 2px 24px;
+  color: var(--warn);
+  font-size: 11px;
+}
 .wt-group-count { flex: none; color: var(--fg-3); font-family: var(--mono); font-size: 11px; }
 .wt-group-head .dot,
 .wt-group-rail .dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--idle); }

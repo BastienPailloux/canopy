@@ -3,8 +3,8 @@ import { EMPTY_GROUPS, type WorktreeGroup, type WorktreeGroups } from '../../src
 import type { WorkspaceEntry } from '../../src/shared/types'
 import type { EntrySection } from '../../src/renderer/shell/workspaceList'
 import {
-  createGroup, defaultGroupName, deleteGroup, groupOf, groupStatus, isGroupable, layoutGroups, moveGroup, moveTo,
-  prune, renameGroup, setCollapsed, setLook, toggleGroup
+  canCreateGroup, createGroup, defaultGroupName, deleteGroup, groupOf, groupStatus, isGroupable, layoutGroups, moveGroup, moveTo,
+  nameError, prune, renameGroup, setCollapsed, setLook, toggleGroup
 } from '../../src/renderer/shell/worktreeGroups'
 
 const grp = (id: string, name: string, paths: string[] = []): WorktreeGroup => ({ id, name, icon: 'folder', color: 'gray', collapsed: false, paths })
@@ -50,6 +50,26 @@ describe('createGroup / defaultGroupName', () => {
     for (let i = 0; i < 50; i++) g = createGroup(g, `id${i}`)
     expect(g.groups).toHaveLength(50)
     expect(createGroup(g, 'more')).toBe(g)
+  })
+})
+
+describe('nameError', () => {
+  const g = groups(grp('a', 'Bloqué'), grp('b', 'Tests'))
+  it('says why a name is refused', () => {
+    expect(nameError(g, 'b', '  ')).toBe('Le nom ne peut pas être vide')
+    expect(nameError(g, 'b', ' bloqué ')).toBe('Un groupe porte déjà ce nom')
+    expect(nameError(g, 'b', 'x'.repeat(61))).toBe('60 caractères au plus')
+  })
+  it('accepts a free name and its own name in another case', () => {
+    expect(nameError(g, 'b', 'Revue')).toBeNull()
+    expect(nameError(g, 'a', 'BLOQUÉ')).toBeNull()
+  })
+})
+
+describe('canCreateGroup', () => {
+  it('is false at 50 groups', () => {
+    expect(canCreateGroup(groups(...Array.from({ length: 49 }, (_, i) => grp(`g${i}`, `G${i}`))))).toBe(true)
+    expect(canCreateGroup(groups(...Array.from({ length: 50 }, (_, i) => grp(`g${i}`, `G${i}`))))).toBe(false)
   })
 })
 

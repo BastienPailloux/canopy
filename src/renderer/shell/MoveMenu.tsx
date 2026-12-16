@@ -1,7 +1,7 @@
 import type { WorktreeGroups } from '../../shared/worktreeGroups'
 import { GROUP_ICON_SVG } from './groupIcons'
 import { Popover, type Anchor } from './Popover'
-import { groupOf } from './worktreeGroups'
+import { canCreateGroup, GROUP_LIMIT, groupOf } from './worktreeGroups'
 
 // A row moved to another group is rendered anew: the focus goes back to it by its path.
 const rowOf = (path: string) => (): HTMLElement | null => document.querySelector<HTMLElement>(`[data-testid="worktree"][data-path="${CSS.escape(path)}"]`)
@@ -24,7 +24,7 @@ export function MoveMenu(props: { at: Anchor; path: string; groups: WorktreeGrou
         <span className="menu-pop-label">Aucun groupe</span>
       </button>
       <hr />
-      <button role="menuitem" onClick={pick(props.onNewGroup)}>
+      <button role="menuitem" onClick={pick(props.onNewGroup)} disabled={!canCreateGroup(props.groups)} title={canCreateGroup(props.groups) ? undefined : GROUP_LIMIT}>
         <span className="menu-pop-icon" aria-hidden="true" />
         <span className="menu-pop-label">Nouveau groupe…</span>
       </button>
