@@ -65,7 +65,7 @@ Le service appelle `cleanupAfterMerge(cwd, { number, branch, headOid }, deps)` t
 - `dirty` (fichiers non commités ou modifications mises de côté) : rien n'est fait, worktree gardé.
 - `failed` : worktree gardé, étapes rapportées.
 - `switched` : le worktree avait dans son historique une autre branche encore en cours, il y a basculé (règle §10, inchangée) ; il reste ouvert.
-- `proposeRemoval` avec des fichiers ignorés par git dans le worktree (hors ce qu'une installation ou un build recrée : `node_modules`, `dist`, `.DS_Store`…) : worktree gardé, fichiers nommés dans la notification. `git worktree remove` les supprimerait sans `--force` et sans qu'aucun statut ne les montre (un `.env` saisi à la main) **[Choix conception, après revue]**.
+- `proposeRemoval` avec des fichiers ignorés un par un par git dans le worktree (hors ce qu'une installation ou un build recrée : `node_modules`, `dist`, `.DS_Store`…) : worktree gardé, fichiers nommés dans la notification. Un dossier ignoré en entier (`.superpowers/`, `.canopy/dev-user-data/`) est une sortie d'outil et ne bloque pas. `git worktree remove` les supprimerait sans `--force` et sans qu'aucun statut ne les montre (un `.env` saisi à la main) **[Choix conception, après revue]**.
 - `proposeRemoval` : au lieu du dialogue, le service supprime le worktree via `removeAndStop` (sessions arrêtées, terminaux tués) **[Bastien]**, puis la branche locale via `deleteLocalAfterMerge`.
 
 Branche distante : supprimée comme dans §10, seulement si sa pointe est encore le `headOid` mergé, même pour une PR mergée par un collègue **[Choix conception]** (GitHub la supprime souvent déjà ; une branche qui a reçu des commits reste).
@@ -74,7 +74,7 @@ Suppression : `git worktree remove` **sans `--force`**. Les fichiers non commit�
 
 ### 4.5 Une seule tentative par PR
 
-Le service retient en mémoire, par worktree, le couple (numéro de PR, `headOid`) déjà traité, quel que soit le résultat. Il ne retente pas, ne renotifie pas. Un redémarrage de l'app oublie cette mémoire : un worktree gardé (fichiers non commités) est retenté une fois au lancement suivant ; c'est voulu, l'utilisateur a pu committer entre-temps **[Choix conception]**.
+Le service retient en mémoire chaque worktree déjà traité, par chemin, branche et HEAD, quel que soit le résultat. Il ne retente pas, ne renotifie pas et ne réinterroge pas GitHub tant que le HEAD ne bouge pas ; un nouveau HEAD (commit, `reset`) le fait réexaminer. Un redémarrage de l'app oublie cette mémoire : un worktree gardé (fichiers non commités) est retenté une fois au lancement suivant ; c'est voulu, l'utilisateur a pu committer entre-temps **[Choix conception]**.
 
 ### 4.6 Merge depuis l'onglet
 
