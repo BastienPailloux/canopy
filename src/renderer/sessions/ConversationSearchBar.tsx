@@ -28,13 +28,14 @@ export function ConversationSearchBar(props: {
 
   return (
     <div className="conversation-search-anchor">
-      <div className="conversation-search" role="search">
+      {/* Escape on the whole bar: a click on a button moves the focus off the field. */}
+      <div className="conversation-search" role="search"
+        onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose() } }}>
         <input ref={input} type="text" aria-label="Rechercher dans la conversation" placeholder="Rechercher…"
           value={query} spellCheck={false}
           onChange={(e) => onQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') { e.preventDefault(); onStep(e.shiftKey ? -1 : 1) }
-            else if (e.key === 'Escape') { e.preventDefault(); onClose() }
           }} />
         {position !== null && <span className="conversation-search-count" data-testid="conversation-search-count">{position}</span>}
         <button type="button" className="conversation-search-btn" aria-label="Précédent" title="Précédent (⇧↵)" disabled={empty} onClick={() => onStep(-1)}>

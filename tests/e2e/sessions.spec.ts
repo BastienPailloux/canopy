@@ -493,7 +493,11 @@ test('⌘F searches the whole conversation, wraps, and Escape closes', async () 
   await expect(count).toHaveText('Aucun résultat')
   await expect.poll(() => highlighted('conversation-match')).toBe(0)
 
-  await field.press('Escape')
+  // Escape closes from any control of the bar, not only from its field.
+  await field.fill('REPONSE 5')
+  await page.getByRole('button', { name: 'Suivant' }).click()
+  await expect(count).toHaveText('1 / 11')
+  await page.keyboard.press('Escape')
   await expect(field).toHaveCount(0)
   await expect(composer()).toBeFocused()
   expect(await page.evaluate(() => CSS.highlights.has('conversation-match-current'))).toBe(false)
