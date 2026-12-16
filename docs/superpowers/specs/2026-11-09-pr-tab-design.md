@@ -44,7 +44,6 @@ Non-objectifs :
 - Créer la PR depuis l'onglet. Le panneau latéral des sessions sait déjà demander à Claude de la créer (`prPrompt`).
 - Afficher les commentaires de ligne dans le diff de l'écran Code. C'était l'option C, et Bastien a choisi A **[Bastien]**. L'onglet « Fichiers » renvoie vers le diff de Code.
 - PR d'une branche de fork, comme aujourd'hui (`isCrossRepository` est ignoré).
-- Nettoyer la branche ou le worktree après un merge fait hors de Canopy **[Bastien]**.
 - Démarrer une revue multi-commentaires (« Start a review » de GitHub) : chaque commentaire part seul **[Choix conception]**.
 
 Anti-objectifs :
@@ -161,7 +160,7 @@ Panneau de merge, au bas de la conversation comme dans la maquette.
 
 ## 10. Nettoyage après le merge
 
-Il ne se fait que pour un merge lancé depuis l'onglet, auto-merge compris, case cochée. Une PR mergée ailleurs ne touche à rien en local, et l'onglet l'affiche simplement « Mergée » **[Bastien]**.
+Depuis l'onglet, il se fait pour un merge lancé là, auto-merge compris, case cochée. Une PR mergée ailleurs ferme son worktree automatiquement, sans dialogue : voir `2026-12-16-auto-close-merged-worktrees-design.md` **[Bastien]**.
 
 Dans le worktree de la branche :
 
