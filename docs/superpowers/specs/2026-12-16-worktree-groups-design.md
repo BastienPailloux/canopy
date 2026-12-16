@@ -30,7 +30,7 @@ La liste des worktrees devient trop longue : certains sont bloqués, d'autres so
 - Rater une session qui attend une réponse parce qu'elle est dans un groupe replié.
 - Perdre ses groupes (ou leur ordre) parce qu'un scan a échoué ou qu'un dépôt est momentanément illisible.
 - Casser le clic sur une ligne (sélection) ou les boutons de ligne (branche, ticket, suppression) à cause du glisser.
-- Une couleur illisible dans l'un des deux thèmes.
+- Une couleur illisible sur le fond de la barre latérale (l'app n'a qu'un thème sombre).
 
 ## Contraintes
 
@@ -85,7 +85,7 @@ export interface WorktreeGroups {
 
 Un chemin appartient à au plus un groupe (doublon lu sur disque : la première occurrence gagne). Limites : 50 groupes, 2 000 chemins au total par dossier (au-delà : refus côté main).
 
-*(Choix de conception)* Les icônes et couleurs sont des **clés**, pas des valeurs : les SVG vivent dans le renderer et les couleurs sont des jetons CSS (`--group-red`…) définis pour le thème clair et le sombre, ce qui garantit la lisibilité et permet de changer le dessin sans migrer les données. Une clé inconnue lue sur disque retombe sur le défaut.
+*(Choix de conception)* Les icônes et couleurs sont des **clés**, pas des valeurs : les SVG vivent dans le renderer et les couleurs sont des jetons CSS (`--group-red`…) réglés pour le thème sombre de l'app, ce qui garantit la lisibilité et permet de changer le dessin sans migrer les données. Une clé inconnue lue sur disque retombe sur le défaut.
 
 ### Logique pure (`src/renderer/shell/worktreeGroups.ts`, testée dans `tests/renderer/worktreeGroups.test.ts`)
 
