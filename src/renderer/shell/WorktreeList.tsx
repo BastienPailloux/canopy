@@ -307,7 +307,6 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
         onMenu={ready && isGroupable(e) ? (at) => setMenu({ kind: 'move', path, at }) : undefined} />
     )
   }
-  const ungroupedCount = layout.ungrouped.reduce((n, s) => n + s.entries.length, 0)
   const menuGroup = menu && menu.kind !== 'move' ? groups.groups.find((g) => g.id === menu.id) : undefined
   const ungroupedRows = useMemo(() => layout.ungrouped.flatMap((s) => s.entries).filter(isGroupable).map((e) => rowId(e.worktree.path)), [layout])
   const groupIds = useMemo(() => groups.groups.map((g) => groupId(g.id)), [groups])
@@ -387,7 +386,6 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
                 {section.entries.map(row)}
               </Fragment>
             ))}
-            {hasGroups && single && ungroupedCount === 0 && !rail && DROP_HINT}
           </UngroupedList>
           <SortableContext items={groupIds} strategy={verticalListSortingStrategy}>
             {layout.groups.map((section) => {
