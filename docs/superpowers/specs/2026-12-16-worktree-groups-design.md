@@ -95,7 +95,7 @@ Un chemin appartient à au plus un groupe (doublon lu sur disque : la première 
 - Noms : trim ; vide → refusé ; doublon (insensible à la casse) → refusé. Défaut : « Nouveau groupe », puis « Nouveau groupe 2 »…
 - `layoutGroups(sections: EntrySection[], g, isMain)` : retire des sections automatiques (`groupEntries`) les entrées rangées dans un groupe (les sections vidées disparaissent), puis ajoute une section par groupe, dans l'ordre des groupes, ses entrées dans l'ordre de `paths`. Un chemin absent du workspace est ignoré à l'affichage (mais gardé, cf. `prune`).
 - `groupStatus(statuses)` : statut le plus urgent, ordre `waiting` > `working` > `pr_open` > `idle`.
-- `prune(g, known: string[])` : retire les chemins absents de `known`. Appelée **seulement** à l'enregistrement d'une modification, avec `known` = chemins de `workspace.entries` (qui gardent déjà, via `mergeScan`, les entrées d'un dépôt illisible). Jamais sur simple lecture : un scan raté ne vide pas un groupe ni ne perd son ordre. À la suppression d'un worktree (`RemoveWorktreeDialog` → `forget`), son chemin est retiré explicitement par `moveTo(g, path, null)` : `workspace.entries` le contient encore jusqu'au `sync()`.
+- `prune(g, known: string[])` : retire les chemins absents de `known`. Appelée **seulement** à l'enregistrement d'une modification, avec `known` = chemins de `workspace.entries`, et jamais quand le scan est incomplet (`failed` non vide ou `truncated`) : un premier scan n'est pas fusionné par `mergeScan`, un dépôt illisible ou au-delà de la limite n'y a donc aucune entrée. Jamais sur simple lecture : un scan raté ne vide pas un groupe ni ne perd son ordre. À la suppression d'un worktree (`RemoveWorktreeDialog` → `forget`), son chemin est retiré explicitement par `moveTo(g, path, null)` : `workspace.entries` le contient encore jusqu'au `sync()`.
 
 ### Main
 
@@ -122,7 +122,8 @@ Un chemin appartient à au plus un groupe (doublon lu sur disque : la première 
   - `DragOverlay` montrant la ligne ou l'en-tête glissé.
 - « Déplacer vers… » : menu flottant **dans le renderer** (aucun menu natif n'existe dans l'app ; il faudrait un aller-retour IPC), ouvert par clic droit sur une ligne groupable. Entrées : chaque groupe avec son icône (celui en cours coché), « Aucun groupe », « Nouveau groupe… ». Ajout en fin du groupe cible.
 - Worktree actif dans un groupe replié : le groupe ne se déplie pas tout seul ; son en-tête est marqué actif (même style que `aria-current`).
-- Nouveau worktree : arrive non groupé.
+- Nouveau worktree : arrive non groupé, même au chemin d'un ancien worktree groupé supprimé hors de Canopy (`createWorktree` de `groupStore` et lancements vers un nouveau worktree appellent `forgetPath`).
+- ⌃⇥ suit l'ordre affiché (sans groupe, puis chaque groupe) et saute les worktrees des groupes repliés, sauf le worktree actif.
 - Mode rail (barre repliée) : groupes dépliés affichés à la suite, séparés par un trait de leur couleur ; un groupe replié devient un seul bouton (son icône dans sa couleur + pastille agrégée) qui le déplie au clic (et enregistre l'état déplié). Pas de glisser-déposer en rail.
 
 ### Tests
