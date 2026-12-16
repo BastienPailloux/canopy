@@ -18,14 +18,19 @@ function save(folder: string, groups: WorktreeGroups): void {
   )
 }
 
-/** Applies `fn` to the groups; `null` or the same object means nothing to do. Paths of worktrees that are gone are dropped. */
+/**
+ * Applies `fn` to the groups; `null` or the same object means nothing to do. Paths of worktrees that are gone are
+ * dropped, but only after a complete scan: a repo that could not be read, or past the limit, has no entries at all.
+ */
 export function updateGroups(fn: (g: WorktreeGroups) => WorktreeGroups | null): void {
   const { folder, groups, status } = useGroups.getState()
   if (folder === null || status !== 'ready') return
   const next = fn(groups)
   if (next === null || next === groups) return
-  const entries = useApp.getState().workspace?.entries ?? []
-  const pruned = prune(next, entries.map((e) => e.worktree.path))
+  const workspace = useApp.getState().workspace
+  // The worktrees of an unread repo may live anywhere: skipping the whole prune is the only safe rule.
+  const complete = workspace !== null && workspace.failed.length === 0 && !workspace.truncated
+  const pruned = complete ? prune(next, workspace.entries.map((e) => e.worktree.path)) : next
   useGroups.setState({ groups: pruned })
   save(folder, pruned)
 }

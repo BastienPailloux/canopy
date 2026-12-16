@@ -5,7 +5,8 @@ import { connectGroups, forgetPath, updateGroups, useGroups } from '../../src/re
 import { useApp } from '../../src/renderer/store'
 
 const group = (paths: string[]): WorktreeGroups => ({ groups: [{ id: 'g1', name: 'Pause', icon: 'pause', color: 'gray', collapsed: false, paths }] })
-const ws = (root: string, paths: string[]): Workspace => ({ root, entries: paths.map((p) => ({ worktree: { path: p } })) } as unknown as Workspace)
+const ws = (root: string, paths: string[], over: Partial<Workspace> = {}): Workspace =>
+  ({ root, truncated: false, failed: [], entries: paths.map((p) => ({ worktree: { path: p } })), ...over } as unknown as Workspace)
 const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 
 describe('group store', () => {
@@ -80,6 +81,25 @@ describe('group store', () => {
     updateGroups(() => group(['/a/x', '/a/gone']))
     expect(save).toHaveBeenCalledWith('/a', group(['/a/x']))
     expect(useGroups.getState().groups).toEqual(group(['/a/x']))
+  })
+
+  it('updateGroups keeps every path while a repo of the folder could not be read', async () => {
+    // First scan of the session: the unreadable repo /a/b has no entries at all, its grouped worktree must stay.
+    load.mockResolvedValue(group(['/a/x', '/a/b/.worktrees/y']))
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x'], { failed: ['/a/b'] }) })
+    await flush()
+    updateGroups((g) => ({ groups: g.groups.map((x) => ({ ...x, collapsed: true })) }))
+    expect(save).toHaveBeenCalledWith('/a', { groups: [{ ...group([]).groups[0], collapsed: true, paths: ['/a/x', '/a/b/.worktrees/y'] }] })
+  })
+
+  it('updateGroups keeps every path while the folder lists only its first repos', async () => {
+    load.mockResolvedValue(group(['/a/x', '/a/z/.worktrees/y']))
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x'], { truncated: true }) })
+    await flush()
+    updateGroups((g) => ({ groups: g.groups.map((x) => ({ ...x, collapsed: true })) }))
+    expect(save).toHaveBeenCalledWith('/a', { groups: [{ ...group([]).groups[0], collapsed: true, paths: ['/a/x', '/a/z/.worktrees/y'] }] })
   })
 
   it('a null update saves nothing', async () => {
