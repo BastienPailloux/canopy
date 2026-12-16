@@ -75,6 +75,8 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
   const following = useRef(true)
   /** Where the last follow left the scroll. */
   const autoTop = useRef<number | undefined>(undefined)
+  /** The scroll at the last scroll event, to tell a scroll down from a scroll up. */
+  const lastTop = useRef(0)
   const [pinned, setPinned] = useState<number>()
   const rows = useVirtualizer({
     count: items.length,
@@ -99,14 +101,16 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
   const onScroll = (): void => {
     const el = scroller.current
     if (!el) return
-    following.current = followAfterScroll(following.current, el)
+    following.current = followAfterScroll(following.current, el, lastTop.current)
+    lastTop.current = el.scrollTop
     // The rendered range may still be stale here, measurements are not.
     const row = rows.getVirtualItemForOffset(el.scrollTop)
     setPinned(row ? pinnedUserIndex(items, [row], el.scrollTop) : undefined)
   }
 
   const onWheel = (event: React.WheelEvent): void => {
-    following.current = followAfterWheel(following.current, event.deltaY)
+    const el = scroller.current
+    if (el) following.current = followAfterWheel(following.current, event.deltaY, el)
   }
 
   const goToPinned = (): void => {
