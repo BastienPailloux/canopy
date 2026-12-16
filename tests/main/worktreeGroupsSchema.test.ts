@@ -44,6 +44,13 @@ describe('readGroups', () => {
     expect(r.groups.map(x => x.id)).toEqual(['a'])
     expect(r.groups[0].paths).toEqual(['/r/a'])
   })
+  it('drops a group with an empty id or an id over 64 chars, and paths over 4096 chars', () => {
+    const long = `/${'p'.repeat(4096)}`
+    const edge = `/${'p'.repeat(4095)}`
+    const r = readGroups({ groups: [g({ id: '' }), g({ id: 'x'.repeat(65), name: 'B' }), g({ id: 'y'.repeat(64), name: 'C', paths: [long, edge, '/ok'] })] })
+    expect(r.groups.map(x => x.id)).toEqual(['y'.repeat(64)])
+    expect(r.groups[0].paths).toEqual([edge, '/ok'])
+  })
   it('anything not { groups: [...] } gives EMPTY_GROUPS', () => {
     for (const v of [null, 3, 'x', [], {}, { groups: 'x' }]) expect(readGroups(v)).toEqual(EMPTY_GROUPS)
   })
@@ -52,6 +59,10 @@ describe('readGroups', () => {
 describe('parseGroups', () => {
   it('accepts a valid value', () => {
     const v = { groups: [g()] }
+    expect(parseGroups(v)).toEqual(v)
+  })
+  it('accepts a 64-char id and a 4096-char path', () => {
+    const v = { groups: [g({ id: 'x'.repeat(64), paths: [`/${'p'.repeat(4095)}`] })] }
     expect(parseGroups(v)).toEqual(v)
   })
   const bad: [string, unknown][] = [
@@ -66,6 +77,9 @@ describe('parseGroups', () => {
     ['duplicate path', { groups: [g({ paths: ['/a', '/a'] })] }],
     ['duplicate id', { groups: [g(), g({ name: 'B', paths: [] })] }],
     ['missing field', { groups: [{ id: 'a', name: 'A', icon: 'bug', color: 'red', paths: [] }] }],
+    ['empty id', { groups: [g({ id: '' })] }],
+    ['65-char id', { groups: [g({ id: 'x'.repeat(65) })] }],
+    ['4097-char path', { groups: [g({ paths: [`/${'p'.repeat(4096)}`] })] }],
     ['not an object', null]
   ]
   for (const [label, v] of bad) {

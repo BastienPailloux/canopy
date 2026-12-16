@@ -18,11 +18,15 @@ export interface WorktreeGroups { groups: WorktreeGroup[] }
 export const MAX_GROUPS = 50
 export const MAX_GROUP_PATHS = 2000
 export const MAX_GROUP_NAME = 60
+/** Ids are UUIDs from the renderer; the cap only bounds what the store file can be made to hold. */
+export const MAX_GROUP_ID = 64
+export const MAX_GROUP_PATH = 4096
 
 export const EMPTY_GROUPS: WorktreeGroups = { groups: [] }
 
 // shared is bundled for the renderer: no node:path, macOS-only absolute check
-const isAbsolute = (p: unknown): p is string => typeof p === 'string' && p.startsWith('/')
+const isPath = (p: unknown): p is string => typeof p === 'string' && p.startsWith('/') && p.length <= MAX_GROUP_PATH
+const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= MAX_GROUP_ID
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isColor = (v: unknown): v is GroupColor => (GROUP_COLORS as readonly unknown[]).includes(v)
 const isIcon = (v: unknown): v is GroupIcon => (GROUP_ICONS as readonly unknown[]).includes(v)
@@ -37,14 +41,14 @@ export function readGroups(raw: unknown): WorktreeGroups {
   let total = 0
   for (const g of raw.groups) {
     if (groups.length >= MAX_GROUPS) break
-    if (!isObject(g) || typeof g.id !== 'string' || typeof g.name !== 'string') continue
+    if (!isObject(g) || !isId(g.id) || typeof g.name !== 'string') continue
     const name = g.name.trim().slice(0, MAX_GROUP_NAME).trim()
     if (!name || ids.has(g.id) || names.has(name.toLowerCase())) continue
     const paths: string[] = []
     if (Array.isArray(g.paths)) {
       for (const p of g.paths) {
         if (total >= MAX_GROUP_PATHS) break
-        if (!isAbsolute(p) || seenPaths.has(p)) continue
+        if (!isPath(p) || seenPaths.has(p)) continue
         seenPaths.add(p)
         paths.push(p)
         total++
@@ -73,7 +77,7 @@ export function parseGroups(raw: unknown): WorktreeGroups {
   const seenPaths = new Set<string>()
   const groups: WorktreeGroup[] = []
   for (const g of raw.groups) {
-    if (!isObject(g) || typeof g.id !== 'string' || typeof g.name !== 'string') return fail()
+    if (!isObject(g) || !isId(g.id) || typeof g.name !== 'string') return fail()
     if (typeof g.collapsed !== 'boolean' || !isIcon(g.icon) || !isColor(g.color) || !Array.isArray(g.paths)) return fail()
     if (g.name.length === 0 || g.name.length > MAX_GROUP_NAME || g.name.trim() !== g.name) return fail()
     const key = g.name.toLowerCase()
@@ -81,7 +85,7 @@ export function parseGroups(raw: unknown): WorktreeGroups {
     ids.add(g.id)
     names.add(key)
     for (const p of g.paths) {
-      if (!isAbsolute(p) || seenPaths.has(p)) return fail()
+      if (!isPath(p) || seenPaths.has(p)) return fail()
       seenPaths.add(p)
     }
     if (seenPaths.size > MAX_GROUP_PATHS) return fail()
