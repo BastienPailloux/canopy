@@ -1,0 +1,122 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { EMPTY_GROUPS, type WorktreeGroups } from '../../src/shared/worktreeGroups'
+import type { Workspace } from '../../src/shared/types'
+import { connectGroups, forgetPath, updateGroups, useGroups } from '../../src/renderer/shell/groupStore'
+import { useApp } from '../../src/renderer/store'
+
+const group = (paths: string[]): WorktreeGroups => ({ groups: [{ id: 'g1', name: 'Pause', icon: 'pause', color: 'gray', collapsed: false, paths }] })
+const ws = (root: string, paths: string[]): Workspace => ({ root, entries: paths.map((p) => ({ worktree: { path: p } })) } as unknown as Workspace)
+const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve() }
+
+describe('group store', () => {
+  let stop: (() => void) | null
+  let load: ReturnType<typeof vi.fn>
+  let save: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    stop = null
+    load = vi.fn(async () => EMPTY_GROUPS)
+    save = vi.fn(async () => undefined)
+    useApp.setState({ workspace: null })
+    useGroups.setState({ folder: null, groups: EMPTY_GROUPS, error: null })
+    vi.stubGlobal('window', { canopy: { worktreeGroups: load, setWorktreeGroups: save } })
+  })
+  afterEach(() => { stop?.(); vi.unstubAllGlobals() })
+
+  it('loads the groups of the opened folder', async () => {
+    load.mockResolvedValue(group(['/a/x']))
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x']) })
+    await flush()
+    expect(load).toHaveBeenCalledWith('/a')
+    expect(useGroups.getState().folder).toBe('/a')
+    expect(useGroups.getState().groups).toEqual(group(['/a/x']))
+  })
+
+  it('ignores a late load of the previous folder', async () => {
+    let resolveA!: (g: WorktreeGroups) => void
+    load.mockImplementation((f: string) => f === '/a' ? new Promise((r) => { resolveA = r }) : Promise.resolve(group(['/b/y'])))
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x']) })
+    useApp.setState({ workspace: ws('/b', ['/b/y']) })
+    await flush()
+    resolveA(group(['/a/x']))
+    await flush()
+    expect(useGroups.getState().folder).toBe('/b')
+    expect(useGroups.getState().groups).toEqual(group(['/b/y']))
+  })
+
+  it('resets when the workspace closes', async () => {
+    load.mockResolvedValue(group(['/a/x']))
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x']) })
+    await flush()
+    useApp.setState({ workspace: null })
+    expect(useGroups.getState()).toMatchObject({ folder: null, groups: EMPTY_GROUPS, error: null })
+  })
+
+  it('keeps empty groups and reports a failed load', async () => {
+    load.mockRejectedValue(new Error('boom'))
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', []) })
+    await flush()
+    expect(useGroups.getState().groups).toBe(EMPTY_GROUPS)
+    expect(useGroups.getState().error).toBe('Lecture des groupes impossible : boom')
+  })
+
+  it('saves under the folder it was loaded for', async () => {
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x']) })
+    await flush()
+    updateGroups(() => group(['/a/x']))
+    useApp.setState({ workspace: ws('/b', ['/b/y']) })
+    expect(save).toHaveBeenCalledWith('/a', group(['/a/x']))
+  })
+
+  it('updateGroups prunes paths missing from the workspace before saving', async () => {
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x']) })
+    await flush()
+    updateGroups(() => group(['/a/x', '/a/gone']))
+    expect(save).toHaveBeenCalledWith('/a', group(['/a/x']))
+    expect(useGroups.getState().groups).toEqual(group(['/a/x']))
+  })
+
+  it('a null update saves nothing', async () => {
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x']) })
+    await flush()
+    updateGroups(() => null)
+    updateGroups((g) => g)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('does nothing without a folder', () => {
+    updateGroups(() => group([]))
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('a failed save sets the error and keeps the new state, a later save clears it', async () => {
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x']) })
+    await flush()
+    save.mockRejectedValueOnce(new Error('disque plein'))
+    updateGroups(() => group(['/a/x']))
+    await flush()
+    expect(useGroups.getState().error).toBe('Enregistrement des groupes impossible : disque plein')
+    expect(useGroups.getState().groups).toEqual(group(['/a/x']))
+    updateGroups(() => group([]))
+    await flush()
+    expect(useGroups.getState().error).toBeNull()
+  })
+
+  it('forgetPath removes the path and saves, even while the workspace still lists it', async () => {
+    load.mockResolvedValue(group(['/a/x']))
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a/x']) })
+    await flush()
+    forgetPath('/a/x')
+    expect(save).toHaveBeenCalledWith('/a', group([]))
+    expect(useGroups.getState().groups).toEqual(group([]))
+  })
+})

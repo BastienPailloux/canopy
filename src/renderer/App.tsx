@@ -20,6 +20,7 @@ import { useLayout } from './shell/layoutStore'
 import { dragLeft, dragRight, LEFT_DEFAULT, RAIL_WIDTH, RIGHT_DEFAULT, stepLeft } from './shell/panelWidths'
 import { Resizer } from './shell/Resizer'
 import { WorktreeList } from './shell/WorktreeList'
+import { connectGroups } from './shell/groupStore'
 import { connectLastEntry, openFromTerminal, openRepoFlow, selectRepoFlow } from './shell/repoActions'
 import { connectMockups } from './mockups/mockupStore'
 import { MockupEditor } from './mockups/MockupEditor'
@@ -178,6 +179,7 @@ export function App(): React.JSX.Element {
   useEffect(() => connectShortcuts(), [])
   useEffect(() => connectUpdateStash(), [])
   useEffect(() => connectLastEntry(), [])
+  useEffect(() => connectGroups(), [])
   useEffect(() => connectTickets(), [])
   useEffect(() => connectLinear(), [])
   useEffect(() => connectMockups(), [])
