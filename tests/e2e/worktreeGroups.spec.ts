@@ -442,6 +442,8 @@ test.describe('single repo', () => {
     const railGroup = page.getByTestId('group')
     await expect(rows()).toHaveCount(2)
     const expand = railGroup.getByRole('button', { name: 'Déplier Bloqué' })
+    await expect(railGroup.getByTestId('group-rail')).toHaveAccessibleName('Déplier Bloqué')
+    await expect(railGroup.getByTestId('group-header')).toHaveCount(0)
     await expect(expand.getByTestId('group-icon')).toBeVisible()
     await expect(expand.getByTestId('group-status')).toHaveCount(1)
     await expand.click()

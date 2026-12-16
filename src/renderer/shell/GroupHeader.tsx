@@ -119,7 +119,7 @@ export function GroupRailButton(props: { group: WorktreeGroup; count: number; st
   const { group } = props
   return (
     <button className="wt-group-rail" aria-current={props.active} aria-label={`Déplier ${group.name}`} title={`${group.name} · ${props.count} · ${STATUS_LABEL[props.status]}`}
-      data-testid="group-header" onClick={props.onExpand}>
+      data-testid="group-rail" onClick={props.onExpand}>
       <GroupIconMark icon={group.icon} color={group.color} />
       <span className="dot" data-status={props.status} data-testid="group-status" aria-hidden="true" />
     </button>
