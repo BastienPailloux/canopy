@@ -392,3 +392,44 @@ describe('launchConfigs', () => {
     expect(s.launchConfig('/r/ok')).toEqual({ setup: [], services: [] })
   })
 })
+
+describe('AppStore worktree groups', () => {
+  const g = (paths: string[]) => ({ groups: [{ id: 'g1', name: 'Parked', icon: 'pause' as const, color: 'blue' as const, collapsed: false, paths }] })
+
+  it('gives EMPTY_GROUPS for an unknown folder', () => {
+    expect(new AppStore(file).worktreeGroups('/ws')).toEqual({ groups: [] })
+  })
+
+  it('reads back groups written for a folder, after reopening the file', () => {
+    const store = new AppStore(file)
+    store.addRecentRepo('/ws')
+    store.setWorktreeGroups('/ws', g(['/ws/a']))
+    expect(new AppStore(file).worktreeGroups('/ws')).toEqual(g(['/ws/a']))
+  })
+
+  it('setting no groups removes the folder key from the file', () => {
+    const store = new AppStore(file)
+    store.addRecentRepo('/ws')
+    store.setWorktreeGroups('/ws', g(['/ws/a']))
+    store.setWorktreeGroups('/ws', { groups: [] })
+    expect(JSON.parse(readFileSync(file, 'utf8')).worktreeGroups).toEqual({})
+  })
+
+  it('sanitizes groups read from disk with readGroups', () => {
+    const raw = { id: 'g1', name: 'X', icon: 'pause', color: 'chartreuse', collapsed: false, paths: ['/ws/a'] }
+    writeFileSync(file, JSON.stringify({ worktreeGroups: { '/ws': { groups: [raw] }, '/bad': 3 } }))
+    const store = new AppStore(file)
+    expect(store.worktreeGroups('/ws').groups[0].color).toBe('gray')
+    expect(store.worktreeGroups('/bad')).toEqual({ groups: [] })
+  })
+
+  it('forgets groups of folders that left the recents on the next write', () => {
+    const store = new AppStore(file)
+    store.addRecentRepo('/old')
+    store.setWorktreeGroups('/old', g(['/old/a']))
+    for (let i = 0; i < 10; i++) store.addRecentRepo(`/r${i}`)
+    store.setWorktreeGroups('/r9', g(['/r9/a']))
+    expect(store.worktreeGroups('/old')).toEqual({ groups: [] })
+    expect(store.worktreeGroups('/r9')).toEqual(g(['/r9/a']))
+  })
+})

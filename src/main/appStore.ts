@@ -3,6 +3,7 @@ import { dirname, isAbsolute } from 'node:path'
 import type { CanopyConfig } from '../shared/api'
 import type { LinearLink } from '../shared/linear'
 import type { AutoMergeEntry } from '../shared/pr'
+import { EMPTY_GROUPS, readGroups, type WorktreeGroups } from '../shared/worktreeGroups'
 import { validateConfig } from './terminal/config'
 
 const MAX_RECENT = 10
@@ -45,6 +46,8 @@ interface State {
   launchConfigs: Record<string, CanopyConfig>
   /** Worktree last selected in each recent folder. */
   lastEntries: Record<string, string>
+  /** User-made sidebar groups of worktrees, by folder. Folders without groups have no key. */
+  worktreeGroups: Record<string, WorktreeGroups>
   prefs: Record<string, unknown>
   /** PATH of the last login shell env that resolved, to start with while the next one resolves. */
   loginPath?: string
@@ -59,7 +62,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 /** Validates each field on its own: a bad field resets to its default, the rest is kept. */
 function sanitize(raw: unknown): State {
-  const state: State = { recentRepos: [], approvedConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, launchConfigs: {}, lastEntries: {}, prefs: {} }
+  const state: State = { recentRepos: [], approvedConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, launchConfigs: {}, lastEntries: {}, worktreeGroups: {}, prefs: {} }
   if (!isRecord(raw)) return state
   if (Array.isArray(raw.recentRepos)) {
     state.recentRepos = [...new Set(raw.recentRepos.filter((r): r is string => typeof r === 'string'))].slice(0, MAX_RECENT)
@@ -125,6 +128,12 @@ function sanitize(raw: unknown): State {
   }
   if (isRecord(raw.lastEntries)) {
     for (const [folder, path] of Object.entries(raw.lastEntries)) if (typeof path === 'string' && path !== '') state.lastEntries[folder] = path
+  }
+  if (isRecord(raw.worktreeGroups)) {
+    for (const [folder, value] of Object.entries(raw.worktreeGroups)) {
+      const groups = readGroups(value)
+      if (groups.groups.length > 0) state.worktreeGroups[folder] = groups
+    }
   }
   if (isRecord(raw.prefs)) state.prefs = raw.prefs
   if (typeof raw.loginPath === 'string' && raw.loginPath !== '') state.loginPath = raw.loginPath
@@ -304,6 +313,18 @@ export class AppStore {
   setLastEntry(folder: string, path: string): void {
     const kept = Object.entries(this.state.lastEntries).filter(([f]) => this.state.recentRepos.includes(f))
     this.state.lastEntries = { ...Object.fromEntries(kept), [folder]: path }
+    this.save()
+  }
+
+  worktreeGroups(folder: string): WorktreeGroups {
+    return this.state.worktreeGroups[folder] ?? EMPTY_GROUPS
+  }
+
+  /** Stores the groups of `folder` (none = forget the key). Folders that left the recents are dropped, like last entries. */
+  setWorktreeGroups(folder: string, groups: WorktreeGroups): void {
+    const kept = Object.entries(this.state.worktreeGroups).filter(([f]) => f !== folder && this.state.recentRepos.includes(f))
+    this.state.worktreeGroups = Object.fromEntries(kept)
+    if (groups.groups.length > 0) this.state.worktreeGroups[folder] = groups
     this.save()
   }
 

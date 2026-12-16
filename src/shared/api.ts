@@ -6,6 +6,7 @@ import type { CaptureKind } from './capture'
 import type { DepsReport } from './deps'
 import type { ShortcutContext } from './shortcuts'
 import type { LaunchCandidate, LaunchRequest, LaunchTarget, TemplateFields, TemplateList, Ticket, TicketFields, TicketListEntry, TicketPatch, TicketTemplate } from './tickets'
+import type { WorktreeGroups } from './worktreeGroups'
 import type { ReleaseNotes, Stash, UpdateState } from './update'
 import type {
   LinearChange, LinearComment, LinearConnection, LinearField, LinearIssue, LinearIssueDetail, LinearLaunchRequest, LinearLink,
@@ -140,6 +141,8 @@ export interface CanopyApi {
   /** Path of the worktree last selected in `folder`, if any. */
   lastEntry(folder: string): Promise<string | null>
   setLastEntry(folder: string, path: string): Promise<void>
+  worktreeGroups(folder: string): Promise<WorktreeGroups>
+  setWorktreeGroups(folder: string, groups: WorktreeGroups): Promise<void>
   /** Remembers the base branch of a repo, shared by its worktrees; null forgets it. Rejects an unknown branch. */
   setRepoBase(repo: string, branch: string | null): Promise<void>
   /** The remembered base branch of a repo, or null. */

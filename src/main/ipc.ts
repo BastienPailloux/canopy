@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
+import { parseGroups } from '../shared/worktreeGroups'
 import { startDictation } from './dictation'
 import { applyShortcutContext, parseShortcutContext } from './shortcutMenu'
 import { access } from 'node:fs/promises'
@@ -289,6 +290,16 @@ export function registerIpc(
     assertPath(folder)
     assertPath(path)
     store.setLastEntry(folder, path)
+  })
+
+  ipcMain.handle('workspace:groups', (_e, folder: unknown) => {
+    assertPath(folder)
+    return store.worktreeGroups(folder)
+  })
+
+  ipcMain.handle('workspace:setGroups', (_e, folder: unknown, groups: unknown) => {
+    assertPath(folder)
+    store.setWorktreeGroups(folder, parseGroups(groups))
   })
 
   ipcMain.handle('repo:setBase', async (_e, repo: unknown, branch: unknown) => {
