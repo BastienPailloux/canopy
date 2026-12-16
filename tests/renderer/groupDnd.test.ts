@@ -13,6 +13,16 @@ describe('dropTarget', () => {
     expect(dropTarget('row:/u', 'row:/a2', g)).toEqual({ kind: 'row', path: '/u', groupId: 'a', index: 1 })
   })
 
+  it('from another list, puts a row after the hovered row when its centre is below that row\'s middle', () => {
+    const row = { overTop: 100, overHeight: 40 }
+    expect(dropTarget('row:/a1', 'row:/b3', g, { draggedY: 125, ...row })).toEqual({ kind: 'row', path: '/a1', groupId: 'b', index: 3 })
+    expect(dropTarget('row:/a1', 'row:/b3', g, { draggedY: 115, ...row })).toEqual({ kind: 'row', path: '/a1', groupId: 'b', index: 2 })
+    expect(dropTarget('row:/u', 'row:/a1', g, { draggedY: 130, ...row })).toEqual({ kind: 'row', path: '/u', groupId: 'a', index: 1 })
+    // Inside its own list the row takes the place of the one it covers, wherever its centre.
+    expect(dropTarget('row:/b1', 'row:/b3', g, { draggedY: 135, ...row })).toEqual({ kind: 'row', path: '/b1', groupId: 'b', index: 2 })
+    expect(dropTarget('row:/b3', 'row:/b1', g, { draggedY: 105, ...row })).toEqual({ kind: 'row', path: '/b3', groupId: 'b', index: 0 })
+  })
+
   it('appends a row dropped on a group header, also a collapsed one', () => {
     expect(dropTarget('row:/a1', 'group:b', g)).toEqual({ kind: 'row', path: '/a1', groupId: 'b' })
     expect(dropTarget('row:/a1', 'group:c', g)).toEqual({ kind: 'row', path: '/a1', groupId: 'c' })

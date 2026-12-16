@@ -346,6 +346,18 @@ test.describe('single repo', () => {
     await expect(group('Bloqué').getByTestId('worktree')).toHaveText([/feat-b/, /feat-a/], { timeout: 20_000 })
   })
 
+  test('drops a worktree from another list after the lower half of a row', async () => {
+    await newGroup('Bloqué')
+    await moveTo('feat-a', 'Bloqué')
+    const a = (await row('feat-b').boundingBox())!
+    const b = (await row('feat-a').boundingBox())!
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height * 0.8, { steps: 12 })
+    await page.mouse.up()
+    await expect(group('Bloqué').getByTestId('worktree')).toHaveText([/feat-a/, /feat-b/])
+  })
+
   test('orders groups', async () => {
     await newGroup('Bloqué')
     await newGroup('Plus tard')

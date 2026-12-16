@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState, type CSSProperties } from 'react'
 import {
   closestCenter, DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin, useDroppable, useSensor, useSensors,
-  type Announcements, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent, type ScreenReaderInstructions
+  type Active, type Announcements, type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent, type Over, type ScreenReaderInstructions
 } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy, type SortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -19,7 +19,7 @@ import { SwitchBranchDialog } from './SwitchBranchDialog'
 import { forget, useWorktrees, type StatsEntry } from './useWorktrees'
 import { entryLabel, groupEntries, isSingleRepo } from './workspaceList'
 import { GroupHeader, GroupHeaderGhost, GroupMenu, GroupRailButton } from './GroupHeader'
-import { dropTarget, groupBodyId, groupId, rowId, UNGROUPED_ID } from './groupDnd'
+import { dropTarget, groupBodyId, groupId, rowId, UNGROUPED_ID, type DropGeometry } from './groupDnd'
 import { GroupLookPicker } from './GroupLookPicker'
 import { MoveMenu } from './MoveMenu'
 import type { Anchor } from './Popover'
@@ -181,6 +181,12 @@ const collide: CollisionDetection = (args) => {
   return pointerWithin(scoped).sort((a, b) => pickOrder(String(a.id)) - pickOrder(String(b.id)))
 }
 
+/** The dragged item's centre against the hovered one, for a row that lands before or after it. */
+const geometry = (a: Active, over: Over): DropGeometry | undefined => {
+  const r = a.rect.current.translated
+  return r ? { draggedY: r.top + r.height / 2, overTop: over.rect.top, overHeight: over.rect.height } : undefined
+}
+
 /** Space picks up, so that Enter still selects a row. */
 const KEYBOARD_CODES = { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] }
 
@@ -328,7 +334,7 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
     onDragStart: ({ active: a }) => `${String(a.id).startsWith('group:') ? 'Groupe' : 'Worktree'} ${labelOf(String(a.id))} saisi.`,
     onDragOver: ({ over }) => (over ? `Au-dessus de ${labelOf(String(over.id))}.` : 'Hors de toute zone.'),
     onDragEnd: ({ active: a, over }) => {
-      const t = over ? dropTarget(String(a.id), String(over.id), groups) : null
+      const t = over ? dropTarget(String(a.id), String(over.id), groups, geometry(a, over)) : null
       if (!t) return 'Déplacement annulé.'
       if (t.kind === 'group') return `Groupe déplacé en position ${t.index + 1}.`
       return t.groupId === null ? 'Retiré de son groupe.' : `Déplacé dans ${labelOf(groupId(t.groupId))}.`
@@ -342,8 +348,9 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
     setDragged(null)
     setDropZone(null)
     if (!over) return
+    const at = geometry(a, over)
     updateGroups((g) => {
-      const t = dropTarget(String(a.id), String(over.id), g)
+      const t = dropTarget(String(a.id), String(over.id), g, at)
       if (!t) return null
       return t.kind === 'row' ? moveTo(g, t.path, t.groupId, t.index) : moveGroup(g, t.id, t.index)
     })

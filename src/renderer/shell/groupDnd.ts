@@ -12,8 +12,14 @@ export const UNGROUPED_ID = 'ungrouped'
 
 const after = (id: string, prefix: string): string | null => (id.startsWith(prefix) ? id.slice(prefix.length) : null)
 
-/** The move a drop asks for, or `null` when it would change nothing. `index` counts in the target list once the row is out of it (as `moveTo`). */
-export function dropTarget(activeId: string, overId: string, g: WorktreeGroups): DropTarget | null {
+/** Where the dragged item stands against the hovered one, in window coordinates. */
+export interface DropGeometry { draggedY: number; overTop: number; overHeight: number }
+
+/**
+ * The move a drop asks for, or `null` when it would change nothing. `index` counts in the target list once the row is
+ * out of it (as `moveTo`). A row from another list lands after the hovered row when its centre is below that row's middle.
+ */
+export function dropTarget(activeId: string, overId: string, g: WorktreeGroups, at?: DropGeometry): DropTarget | null {
   const dragged = after(activeId, 'group:')
   if (dragged !== null) {
     const target = after(overId, 'group:')
@@ -30,7 +36,10 @@ export function dropTarget(activeId: string, overId: string, g: WorktreeGroups):
     const target = g.groups.find((x) => x.paths.includes(overRow))
     if (!target) return current === null ? null : { kind: 'row', path, groupId: null }
     const index = target.paths.indexOf(overRow)
-    return target === current && current.paths.indexOf(path) === index ? null : { kind: 'row', path, groupId: target.id, index }
+    // Inside its own list the row takes the hovered row's place (as `arrayMove`): before or after follows the direction.
+    if (target === current) return current.paths.indexOf(path) === index ? null : { kind: 'row', path, groupId: target.id, index }
+    const below = at !== undefined && at.draggedY > at.overTop + at.overHeight / 2
+    return { kind: 'row', path, groupId: target.id, index: below ? index + 1 : index }
   }
   if (overId === UNGROUPED_ID) return current === null ? null : { kind: 'row', path, groupId: null }
   const id = after(overId, 'group:') ?? after(overId, 'group-body:')
