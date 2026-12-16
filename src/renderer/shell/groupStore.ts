@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { NewWorktree } from '../../shared/api'
-import type { Worktree } from '../../shared/types'
+import type { Workspace, Worktree } from '../../shared/types'
 import { EMPTY_GROUPS, type WorktreeGroups } from '../../shared/worktreeGroups'
 import { useApp } from '../store'
 import { moveTo, prune } from './worktreeGroups'
@@ -57,21 +57,26 @@ export async function createWorktree(repo: string, o: NewWorktree): Promise<Work
   return wt
 }
 
-/** Loads the groups of each folder the app opens. Returns the stop function. */
+/** Loads the groups of each folder the app opens; a failed read is tried again at the next workspace change. Returns the stop function. */
 export function connectGroups(): () => void {
   let token = 0
   let current: string | null = null
-  const sync = (root: string | null): void => {
-    if (root === current) return
+  let seen: Workspace | null = null
+  const sync = (workspace: Workspace | null): void => {
+    const root = workspace?.root ?? null
+    const retry = root !== null && root === current && workspace !== seen && useGroups.getState().status === 'failed'
+    seen = workspace
+    if (root === current && !retry) return
     current = root
     const mine = ++token
-    useGroups.setState({ folder: root, groups: EMPTY_GROUPS, error: null, status: 'loading' })
+    // A retry keeps its error on screen until a read succeeds.
+    useGroups.setState(retry ? { status: 'loading' } : { folder: root, groups: EMPTY_GROUPS, error: null, status: 'loading' })
     if (root === null) return
     window.canopy.worktreeGroups(root).then(
-      (groups) => { if (mine === token) useGroups.setState({ groups, status: 'ready' }) },
+      (groups) => { if (mine === token) useGroups.setState({ groups, error: null, status: 'ready' }) },
       (e) => { if (mine === token) useGroups.setState({ status: 'failed', error: `Lecture des groupes impossible : ${message(e)}` }) }
     )
   }
-  sync(useApp.getState().workspace?.root ?? null)
-  return useApp.subscribe((s) => sync(s.workspace?.root ?? null))
+  sync(useApp.getState().workspace)
+  return useApp.subscribe((s) => sync(s.workspace))
 }

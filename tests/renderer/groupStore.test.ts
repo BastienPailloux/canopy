@@ -67,6 +67,23 @@ describe('group store', () => {
     expect(useGroups.getState().error).toBe('Lecture des groupes impossible : boom')
   })
 
+  it('retries a failed load on the next workspace change of the same folder', async () => {
+    load.mockRejectedValueOnce(new Error('boom')).mockResolvedValue(group(['/a/x']))
+    stop = connectGroups()
+    const first = ws('/a', ['/a/x'])
+    useApp.setState({ workspace: first })
+    await flush()
+    expect(useGroups.getState().status).toBe('failed')
+    // Not a workspace change: no new read.
+    useApp.setState({ workspace: first, dialog: null })
+    await flush()
+    expect(load).toHaveBeenCalledTimes(1)
+    useApp.setState({ workspace: ws('/a', ['/a/x']) })
+    await flush()
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(useGroups.getState()).toMatchObject({ folder: '/a', groups: group(['/a/x']), error: null, status: 'ready' })
+  })
+
   it('saves under the folder it was loaded for', async () => {
     stop = connectGroups()
     useApp.setState({ workspace: ws('/a', ['/a/x']) })
