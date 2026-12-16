@@ -135,6 +135,7 @@ test('isAncestor: HEAD itself or a commit past it, never one behind it, an unkno
   expect(await isAncestor(path, second)).toBe(true)
   g('checkout', '-q', '--detach', second)
   expect(await isAncestor(path, first)).toBe(false)
-  expect(await isAncestor(path, 'f'.repeat(40))).toBe(false)
+  // Unknown here (not fetched): git cannot tell, which is not the same as commits made after it.
+  expect(await isAncestor(path, 'f'.repeat(40))).toBeNull()
   expect(await isAncestor(path, 'HEAD')).toBe(false)
 })

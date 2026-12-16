@@ -45,15 +45,20 @@ export async function mergeBase(cwd: string, ref: string): Promise<string> {
   return (await git(cwd, ['merge-base', 'HEAD', ref])).trim()
 }
 
-/** Number of commits on HEAD not in ref. */
 const FULL_OID = /^[0-9a-f]{40}([0-9a-f]{24})?$/
 
-/** Whether HEAD of `cwd` is `commit` or one of its ancestors. False when git cannot tell (unknown commit, a name). */
-export async function isAncestor(cwd: string, commit: string): Promise<boolean> {
+/**
+ * Whether HEAD of `cwd` is `commit` or one of its ancestors. Null when `commit` is not here (not fetched yet): that
+ * says nothing of local work. False for anything but a full commit id.
+ */
+export async function isAncestor(cwd: string, commit: string): Promise<boolean | null> {
   if (!FULL_OID.test(commit)) return false
+  const known = await git(cwd, ['cat-file', '-e', `${commit}^{commit}`]).then(() => true, () => false)
+  if (!known) return null
   return git(cwd, ['merge-base', '--is-ancestor', 'HEAD', commit]).then(() => true, () => false)
 }
 
+/** Number of commits on HEAD not in ref. */
 export async function aheadCount(cwd: string, ref: string): Promise<number> {
   return parseInt((await git(cwd, ['rev-list', '--count', `${ref}..HEAD`])).trim(), 10)
 }

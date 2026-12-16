@@ -14,7 +14,7 @@ let tick: (() => void) | null
 let period: number | null
 let states: Map<string, BranchPrState> | null | Error
 let latest: PrSummary | null
-let ancestor: boolean
+let ancestor: boolean | null
 let outcome: CleanupOutcome
 let removeError: Error | null
 let tabMerges: Record<string, number>
@@ -126,6 +126,18 @@ describe('createMergedWatch', () => {
     expect(named('isAncestor')).toEqual([['isAncestor', '/r/wt', OID]])
     expect(named('cleanup')).toEqual([])
     expect(events).toEqual([event({ kind: 'ahead' })])
+  })
+
+  it('waits, saying nothing, while the merged head is not fetched, then handles it', async () => {
+    ancestor = null
+    const w = createMergedWatch(deps())
+    w.addRepo('/r')
+    await w.poll()
+    expect(named('cleanup')).toEqual([])
+    expect(events).toEqual([])
+    ancestor = true
+    await w.poll()
+    expect(named('cleanup').length).toBe(1)
   })
 
   it.each<CleanupOutcome>([

@@ -30,8 +30,8 @@ export interface MergedWatchDeps {
   store: Pick<AppStore, 'tabMerge'>
   gateway: Pick<PrGateway, 'branchStates' | 'find' | 'view'>
   worktrees: (repo: string) => Promise<Worktree[]>
-  /** Whether HEAD of `cwd` is `headOid` or one of its ancestors; false when git cannot tell. */
-  isAncestor: (cwd: string, headOid: string) => Promise<boolean>
+  /** Whether HEAD of `cwd` is `headOid` or one of its ancestors; null while `headOid` is not fetched. */
+  isAncestor: (cwd: string, headOid: string) => Promise<boolean | null>
   cleanup: (cwd: string, req: CleanupRequest) => Promise<CleanupOutcome>
   /** Removes the worktree (no --force), stops what ran there, forgets its stored state. */
   remove: (repo: string, cwd: string) => Promise<void>
@@ -62,8 +62,11 @@ export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
   const tried = new Set<string>()
   let running: Promise<void> | null = null
 
-  const close = async (repo: string, cwd: string, req: CleanupRequest): Promise<AutoClosedEvent['result']> => {
-    if (!(await d.isAncestor(cwd, req.headOid))) return { kind: 'ahead' }
+  /** Null: not decided yet, the merged head is not fetched. */
+  const close = async (repo: string, cwd: string, req: CleanupRequest): Promise<AutoClosedEvent['result'] | null> => {
+    const ancestor = await d.isAncestor(cwd, req.headOid)
+    if (ancestor === null) return null
+    if (!ancestor) return { kind: 'ahead' }
     const outcome = await d.cleanup(cwd, req)
     if (outcome.kind !== 'proposeRemoval') return outcome
     try {
@@ -87,7 +90,7 @@ export function createMergedWatch(d: MergedWatchDeps): MergedWatch {
     tried.add(key)
     const req = { number: pr.number, branch, headOid: detail.headOid }
     const result = await d.lock.tryRun(w.path, () => close(repo, w.path, req))
-    // Another cleanup holds it: tried again once it is over.
+    // Another cleanup holds it, or the merged head is not fetched: tried again next poll.
     if (result === null) {
       tried.delete(key)
       return
