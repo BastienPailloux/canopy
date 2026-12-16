@@ -3,6 +3,7 @@ import { linearLaunchPrompt, type LinearLaunchRequest } from '../../shared/linea
 import { launchMockupsSection, type Mockup } from '../../shared/mockups'
 import { branchSlug, launchPrompt, type LaunchRequest, type LaunchTarget, type Ticket } from '../../shared/tickets'
 import { askClaude } from '../sessions/sessionStore'
+import { forgetPath } from '../shell/groupStore'
 import { useApp } from '../store'
 import { reloadLinearLinks } from './linearStore'
 import { useTickets } from './ticketStore'
@@ -39,6 +40,11 @@ export async function rescan(repo: string): Promise<void> {
   if (scan && useApp.getState().workspace?.root === scan.root) useApp.getState().setWorkspace(scan)
 }
 
+/** A launch that created its worktree: it arrives ungrouped, even at the path of a vanished one that was in a group. */
+function arrived(target: LaunchTarget, worktree: string): void {
+  if (target.kind === 'new') forgetPath(worktree)
+}
+
 /**
  * Launches the ticket, then shows Sessions on its worktree (unless the open repo changed meanwhile) and, if asked,
  * sends the launch prompt, built from the ticket as the launch left it on disk plus the `mockups` to join, to Claude
@@ -49,6 +55,7 @@ export async function runLaunch(
 ): Promise<void> {
   const before = useApp.getState().repo
   const result = await window.canopy.launchTicket(repo, req)
+  arrived(req.target, result.worktree)
   await showLaunched(repo, before, result.worktree)
   if (o.startClaude) askClaude(result.worktree, launchText(result.ticket, o.mockups, parentOf(result.ticket)))
 }
@@ -57,6 +64,7 @@ export async function runLaunch(
 export async function runLinearLaunch(repo: string, req: LinearLaunchRequest, o: { startClaude: boolean }): Promise<void> {
   const before = useApp.getState().repo
   const result = await window.canopy.linearLaunch(repo, req)
+  arrived(req.target, result.worktree)
   // Main's change event names the issue only when its row changed: the new link is read here.
   void reloadLinearLinks()
   await showLaunched(repo, before, result.worktree)
@@ -69,6 +77,7 @@ export async function runDepsLaunch(
 ): Promise<void> {
   const before = useApp.getState().repo
   const result = await window.canopy.depsLaunch(repo, req)
+  arrived(req.target, result.worktree)
   await showLaunched(repo, before, result.worktree)
   if (o.startClaude) askClaude(result.worktree, depsLaunchPrompt(entries))
 }

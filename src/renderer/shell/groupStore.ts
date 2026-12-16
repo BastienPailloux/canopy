@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import type { NewWorktree } from '../../shared/api'
+import type { Worktree } from '../../shared/types'
 import { EMPTY_GROUPS, type WorktreeGroups } from '../../shared/worktreeGroups'
 import { useApp } from '../store'
 import { moveTo, prune } from './worktreeGroups'
@@ -43,6 +45,16 @@ export function forgetPath(path: string): void {
   if (next === groups) return
   useGroups.setState({ groups: next })
   save(folder, next)
+}
+
+/**
+ * Creates a worktree that arrives ungrouped: one removed outside Canopy never went through `forgetPath`, and a new
+ * worktree at its path would come back in its old group.
+ */
+export async function createWorktree(repo: string, o: NewWorktree): Promise<Worktree> {
+  const wt = await window.canopy.createWorktree(repo, o)
+  forgetPath(wt.path)
+  return wt
 }
 
 /** Loads the groups of each folder the app opens. Returns the stop function. */

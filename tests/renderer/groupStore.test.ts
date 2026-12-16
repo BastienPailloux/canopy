@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EMPTY_GROUPS, type WorktreeGroups } from '../../src/shared/worktreeGroups'
 import type { Workspace } from '../../src/shared/types'
-import { connectGroups, forgetPath, updateGroups, useGroups } from '../../src/renderer/shell/groupStore'
+import { connectGroups, createWorktree, forgetPath, updateGroups, useGroups } from '../../src/renderer/shell/groupStore'
 import { useApp } from '../../src/renderer/store'
 
 const group = (paths: string[]): WorktreeGroups => ({ groups: [{ id: 'g1', name: 'Pause', icon: 'pause', color: 'gray', collapsed: false, paths }] })
@@ -13,14 +13,16 @@ describe('group store', () => {
   let stop: (() => void) | null
   let load: ReturnType<typeof vi.fn>
   let save: ReturnType<typeof vi.fn>
+  let create: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     stop = null
     load = vi.fn(async () => EMPTY_GROUPS)
     save = vi.fn(async () => undefined)
+    create = vi.fn(async (_repo: string, o: { name: string }) => ({ path: `/a/.worktrees/${o.name}`, branch: o.name, head: 'abc', isMain: false }))
     useApp.setState({ workspace: null })
     useGroups.setState({ folder: null, groups: EMPTY_GROUPS, error: null, status: 'loading' })
-    vi.stubGlobal('window', { canopy: { worktreeGroups: load, setWorktreeGroups: save } })
+    vi.stubGlobal('window', { canopy: { worktreeGroups: load, setWorktreeGroups: save, createWorktree: create } })
   })
   afterEach(() => { stop?.(); vi.unstubAllGlobals() })
 
@@ -138,6 +140,29 @@ describe('group store', () => {
     forgetPath('/a/x')
     expect(save).toHaveBeenCalledWith('/a', group([]))
     expect(useGroups.getState().groups).toEqual(group([]))
+  })
+
+  it('a worktree created at the path of a vanished grouped one arrives ungrouped', async () => {
+    // Removed outside Canopy, the old worktree never went through forgetPath: its path is still in the group.
+    load.mockResolvedValue(group(['/a/.worktrees/x']))
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a']) })
+    await flush()
+    const wt = await createWorktree('/a', { name: 'x', branch: 'x' })
+    expect(create).toHaveBeenCalledWith('/a', { name: 'x', branch: 'x' })
+    expect(wt.path).toBe('/a/.worktrees/x')
+    expect(useGroups.getState().groups).toEqual(group([]))
+    expect(save).toHaveBeenCalledWith('/a', group([]))
+  })
+
+  it('a failed creation leaves the groups alone', async () => {
+    load.mockResolvedValue(group(['/a/.worktrees/x']))
+    create.mockRejectedValueOnce(new Error('existe déjà'))
+    stop = connectGroups()
+    useApp.setState({ workspace: ws('/a', ['/a']) })
+    await flush()
+    await expect(createWorktree('/a', { name: 'x', branch: 'x' })).rejects.toThrow('existe déjà')
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('an update before the load resolves saves nothing and the loaded groups show', async () => {
