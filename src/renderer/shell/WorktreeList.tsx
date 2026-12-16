@@ -188,6 +188,18 @@ const SCREEN_READER: ScreenReaderInstructions = {
   draggable: 'Espace pour saisir. Pendant le déplacement, les flèches choisissent la place, Espace dépose, Échap annule.'
 }
 
+/** Everything outside groups, one drop target. It must render inside the `DndContext` for its droppable to register. */
+function UngroupedList(props: { items: string[]; droppable: boolean; dropOver: boolean; testId?: string; children: React.ReactNode }): React.JSX.Element {
+  const drop = useDroppable({ id: UNGROUPED_ID, disabled: !props.droppable })
+  return (
+    <SortableContext items={props.items} strategy={keepOrder}>
+      <div ref={drop.setNodeRef} className="wt-rows" data-testid={props.testId} data-drop-over={props.dropOver || undefined}>
+        {props.children}
+      </div>
+    </SortableContext>
+  )
+}
+
 /** A group of the full list or the rail: sortable by its header, a drop target by its body. */
 function GroupBlock(props: {
   section: GroupSection
@@ -274,7 +286,6 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates, keyboardCodes: KEYBOARD_CODES })
   )
-  const ungroupedDrop = useDroppable({ id: UNGROUPED_ID, disabled: !canDrag })
 
   /** Creates a group, around `path` if given, and opens its name. */
   const newGroup = (path?: string): void => {
@@ -367,19 +378,17 @@ export function WorktreeList({ repo, workspace, rail }: { repo: string; workspac
       <div className="wt-list">
         <DndContext sensors={sensors} collisionDetection={collide} accessibility={{ announcements, screenReaderInstructions: SCREEN_READER }}
           onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={onDragCancel}>
-          <SortableContext items={ungroupedRows} strategy={keepOrder}>
-            <div ref={ungroupedDrop.setNodeRef} className="wt-rows" data-testid={hasGroups ? 'ungrouped' : undefined} data-drop-over={dropZone === UNGROUPED_ID || undefined}>
-              {/* In a folder of repos the section titles already name the ungrouped entries. */}
-              {hasGroups && single && <h3 className="wt-section">Sans groupe</h3>}
-              {layout.ungrouped.map((section) => (
-                <Fragment key={section.id}>
-                  {section.title !== null && <h3 className="wt-section" title={section.title} data-testid="worktree-section-title">{section.title}</h3>}
-                  {section.entries.map(row)}
-                </Fragment>
-              ))}
-              {hasGroups && single && ungroupedCount === 0 && !rail && DROP_HINT}
-            </div>
-          </SortableContext>
+          <UngroupedList items={ungroupedRows} droppable={canDrag} dropOver={dropZone === UNGROUPED_ID} testId={hasGroups ? 'ungrouped' : undefined}>
+            {/* In a folder of repos the section titles already name the ungrouped entries. */}
+            {hasGroups && single && <h3 className="wt-section">Sans groupe</h3>}
+            {layout.ungrouped.map((section) => (
+              <Fragment key={section.id}>
+                {section.title !== null && <h3 className="wt-section" title={section.title} data-testid="worktree-section-title">{section.title}</h3>}
+                {section.entries.map(row)}
+              </Fragment>
+            ))}
+            {hasGroups && single && ungroupedCount === 0 && !rail && DROP_HINT}
+          </UngroupedList>
           <SortableContext items={groupIds} strategy={verticalListSortingStrategy}>
             {layout.groups.map((section) => {
               const { group, entries: members } = section

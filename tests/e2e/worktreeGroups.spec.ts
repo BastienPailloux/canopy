@@ -87,6 +87,16 @@ async function storedNames(): Promise<string[] | undefined> {
   return Object.values(state.worktreeGroups ?? {})[0]?.groups.map((g) => g.name)
 }
 
+/** Drags the worktree list's edge by `dx`: far left turns it into a rail, right brings it back. */
+async function dragEdge(dx: number): Promise<void> {
+  const box = (await page.getByRole('separator', { name: 'Largeur des worktrees' }).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + dx / 2, box.y + box.height / 2, { steps: 4 })
+  await page.mouse.move(box.x + dx, box.y + box.height / 2, { steps: 4 })
+  await page.mouse.up()
+}
+
 async function groupMenu(name: string, item: string): Promise<void> {
   await group(name).getByTestId('group-header').hover()
   await group(name).getByRole('button', { name: `Actions du groupe ${name}` }).click()
@@ -257,6 +267,50 @@ test.describe('single repo', () => {
     await expect.poll(storedPaths).toEqual([[]])
   })
 
+  test('drops a grouped worktree on the « Sans groupe » title or the main row', async () => {
+    await newGroup('Bloqué')
+    await moveTo('feat-a', 'Bloqué')
+    await moveTo('feat-b', 'Bloqué')
+    const ungrouped = page.getByTestId('ungrouped')
+    await drag(row('feat-a'), ungrouped.getByText('Sans groupe', { exact: true }))
+    await expect(ungrouped.getByTestId('worktree')).toHaveCount(2)
+    await drag(row('feat-b'), row('main'))
+    await expect(ungrouped.getByTestId('worktree')).toHaveCount(3)
+    await expect(group('Bloqué').getByTestId('group-count')).toHaveText('0')
+  })
+
+  test('orders worktrees with the keyboard', async () => {
+    await newGroup('Bloqué')
+    await moveTo('feat-a', 'Bloqué')
+    await moveTo('feat-b', 'Bloqué')
+    await row('feat-a').focus()
+    await page.keyboard.press('Space')
+    const announced = page.locator('[id^="DndLiveRegion"]')
+    await expect(announced).toHaveText('Au-dessus de « feat-a ».')
+    // @dnd-kit listens to the arrows from a setTimeout queued at pick-up: let it run first.
+    await page.evaluate(() => new Promise<void>((done) => setTimeout(done)))
+    await page.keyboard.press('ArrowDown')
+    await expect(announced).toHaveText('Au-dessus de « feat-b ».')
+    await page.keyboard.press('Space')
+    await expect(group('Bloqué').getByTestId('worktree')).toHaveText([/feat-b/, /feat-a/])
+    await expect.poll(async () => (await storedPaths())?.[0].map((p) => p.split('/').pop())).toEqual(['feat-b', 'feat-a'])
+  })
+
+  test('rail: « Nouveau groupe… » opens no name field later', async () => {
+    const sidebar = page.getByRole('complementary', { name: 'Worktrees' })
+    await dragEdge(-400)
+    await expect(sidebar).toHaveAttribute('data-rail', 'true')
+    await page.getByTestId('worktree').nth(1).click({ button: 'right' })
+    await moveMenu().getByRole('menuitem', { name: 'Nouveau groupe…' }).click()
+    await expect(page.getByTestId('group')).toHaveCount(1)
+
+    await dragEdge(300)
+    await expect(sidebar).not.toHaveAttribute('data-rail', 'true')
+    await expect(page.getByTestId('group-name')).toHaveText('Nouveau groupe')
+    await settled()
+    await expect(page.getByTestId('group-name-input')).toHaveCount(0)
+  })
+
   test('orders worktrees inside a group', async () => {
     await newGroup('Bloqué')
     await moveTo('feat-a', 'Bloqué')
@@ -384,5 +438,11 @@ test.describe('multi-repo folder', () => {
     // A grouped entry of the same list still opens it.
     await row('beta · hot').click({ button: 'right' })
     await expect(moveMenu()).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    // Dropped back on the ungrouped list, even on a fixed entry's section, it returns to its own section.
+    await drag(row('beta · hot'), titles.getByText('Principal', { exact: true }))
+    await expect(titles).toHaveText(['Principal', 'feat-x', 'Autres'])
+    await expect(group('Bloqué').getByTestId('group-count')).toHaveText('0')
   })
 })
