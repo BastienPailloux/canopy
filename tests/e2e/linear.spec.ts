@@ -159,6 +159,7 @@ test('a failed send stays pending across an offline restart, then goes on ⟳ on
   expect(await saveCalls()).toHaveLength(0)
   // The tokens are stored: Settings never asks to connect.
   await page.getByRole('button', { name: 'Réglages' }).click()
+  await page.getByRole('dialog', { name: 'Réglages' }).getByRole('navigation').getByRole('button', { name: 'Linear', exact: true }).click()
   const settings = page.getByTestId('linear-settings')
   await expect(settings).toContainText('Linear injoignable')
   await expect(settings.getByRole('button', { name: 'Déconnecter', exact: true })).toBeVisible()
@@ -225,6 +226,7 @@ test('settings show the account; disconnecting with a pending edit asks first', 
   await expect(page.locator('.editor-unsent .pending-mark')).toBeVisible()
 
   await page.getByRole('button', { name: 'Réglages' }).click()
+  await page.getByRole('dialog', { name: 'Réglages' }).getByRole('navigation').getByRole('button', { name: 'Linear', exact: true }).click()
   const settings = page.getByTestId('linear-settings')
   await expect(settings.getByTestId('linear-account')).toHaveText('canopy · bastien.pailloux@hotmail.fr')
   await settings.getByRole('button', { name: 'Déconnecter', exact: true }).click()

@@ -114,6 +114,7 @@ const exists = (path: string): Promise<boolean> => readFile(path).then(() => tru
 async function openManager(): Promise<void> {
   await launch()
   await page.getByRole('button', { name: 'Réglages' }).click()
+  await settings().getByRole('navigation').getByRole('button', { name: 'Tickets', exact: true }).click()
   await settings().getByRole('button', { name: 'Modèles de tickets…' }).click()
   await expect(entry('Bug')).toBeVisible()
 }

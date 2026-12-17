@@ -672,6 +672,7 @@ test('the mode selector leaves plan once a plan is over', async () => {
 test('revoking a repo in the settings asks for trust again', async () => {
   await launch(true)
   await page.getByRole('button', { name: 'Réglages' }).click()
+  await page.getByRole('dialog', { name: 'Réglages' }).getByRole('navigation').getByRole('button', { name: 'Dépôts approuvés', exact: true }).click()
   await page.getByRole('button', { name: `Révoquer ${repo.path}` }).click()
   await expect(page.getByRole('button', { name: `Révoquer ${repo.path}` })).toHaveCount(0)
   expect((await page.evaluate((r) => window.canopy.repoTrust(r), repo.path)).trusted).toBe(false)

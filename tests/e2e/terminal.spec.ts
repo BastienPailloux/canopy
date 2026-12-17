@@ -169,13 +169,14 @@ test('commands set in Réglages replace .canopy/config.json for « Tester la PR 
   await worktree('feat/a').click()
 
   await page.getByRole('button', { name: 'Réglages' }).click()
+  await page.getByRole('dialog', { name: 'Réglages' }).getByRole('navigation').getByRole('button', { name: 'Tester la PR', exact: true }).click()
   const settings = page.getByTestId('launch-settings')
   await expect(settings).toContainText('utilise .canopy/config.json')
   await settings.getByTestId('launch-setup').fill('echo settings-setup')
   await settings.getByLabel('Nom du service').fill('api')
   await settings.getByLabel('Commande du service').fill('echo api-on-$API_PORT; sleep 60')
   await settings.getByLabel('Variable du port').fill('API_PORT')
-  await settings.getByRole('button', { name: 'Enregistrer le lancement' }).click()
+  await settings.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   await expect(page.getByText('Lancement enregistré.')).toBeVisible()
   await expect(settings).toContainText('remplace .canopy/config.json')
   await page.getByRole('dialog', { name: 'Réglages' }).getByRole('button', { name: 'Fermer' }).click()
@@ -192,11 +193,42 @@ test('commands set in Réglages replace .canopy/config.json for « Tester la PR 
 
   // A setting that breaks the rules is refused with the reason.
   await page.getByRole('button', { name: 'Réglages' }).click()
+  await page.getByRole('dialog', { name: 'Réglages' }).getByRole('navigation').getByRole('button', { name: 'Tester la PR', exact: true }).click()
   await settings.getByLabel('Variable du port').fill('PATH')
-  await settings.getByRole('button', { name: 'Enregistrer le lancement' }).click()
+  await settings.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   await expect(page.getByTestId('launch-error')).toContainText('Réglage invalide')
   await settings.getByRole('button', { name: 'Revenir au fichier' }).click()
   await expect(settings).toContainText('utilise .canopy/config.json')
+  expect(violations).toEqual([])
+})
+
+test('Réglages start « Tester la PR » from the repo\'s .canopy/config.json, to edit it', async () => {
+  await mkdir(join(repo.path, '.canopy'))
+  await writeFile(join(repo.path, '.canopy', 'config.json'), JSON.stringify({ setup: ['npm install'], services: [{ name: 'app', command: 'npm run dev' }] }))
+  await launch()
+
+  await page.getByRole('button', { name: 'Réglages' }).click()
+  await page.getByRole('dialog', { name: 'Réglages' }).getByRole('navigation').getByRole('button', { name: 'Tester la PR', exact: true }).click()
+  const settings = page.getByTestId('launch-settings')
+  await expect(settings.getByTestId('launch-setup')).toHaveValue('npm install')
+  await expect(settings.getByLabel('Commande du service')).toHaveValue('npm run dev')
+  await expect(settings).toContainText('Repris de .canopy/config.json')
+  await expect(settings).toContainText('n’ont pas été approuvées')
+  const save = settings.getByRole('button', { name: 'Enregistrer', exact: true })
+  await expect(save).toBeDisabled()
+
+  // Enter adds a setup line; in a one-line field it saves the page.
+  await settings.getByTestId('launch-setup').press('Meta+ArrowDown')
+  await settings.getByTestId('launch-setup').press('Enter')
+  await settings.getByTestId('launch-setup').pressSequentially('npm run build')
+  await expect(page.getByText('Lancement enregistré.')).toHaveCount(0)
+  await settings.getByLabel('Commande du service').fill('npm start')
+  await settings.getByLabel('Commande du service').press('Enter')
+  await expect(page.getByText('Lancement enregistré.')).toBeVisible()
+  await expect(settings).toContainText('remplace .canopy/config.json')
+  expect(await page.evaluate((r) => window.canopy.launchConfig(r).then((c) => c.saved), repo.path)).toEqual({
+    setup: ['npm install', 'npm run build'], services: [{ name: 'app', command: 'npm start', portEnv: 'PORT' }]
+  })
   expect(violations).toEqual([])
 })
 
