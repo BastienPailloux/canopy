@@ -14,6 +14,8 @@ interface ViewProps {
   source: LaunchSource
   /** Why `.canopy/config.json` could not be shown, if it could not. */
   fileError: string | null
+  /** Whether `.canopy/config.json` was approved: its commands come with the branch. */
+  fileTrusted: boolean
   dirty: boolean
   onChange: (form: LaunchForm) => void
   onSave: () => void
@@ -21,7 +23,7 @@ interface ViewProps {
   onReset: () => void
 }
 
-export function LaunchSettingsView({ form, source, fileError, dirty, onChange, onSave, onCancel, onReset }: ViewProps): React.JSX.Element {
+export function LaunchSettingsView({ form, source, fileError, fileTrusted, dirty, onChange, onSave, onCancel, onReset }: ViewProps): React.JSX.Element {
   const setRow = (i: number, patch: Partial<ServiceRow>): void =>
     onChange({ ...form, services: form.services.map((s, j) => (j === i ? { ...s, ...patch } : s)) })
   // Enter in a one-line field saves the page; in the setup textarea it adds a line.
@@ -29,6 +31,9 @@ export function LaunchSettingsView({ form, source, fileError, dirty, onChange, o
   return (
     <div className="launch-settings" data-testid="launch-settings">
       <p className={`settings-banner${source === 'file' ? ' from-file' : ''}`}>{BANNER[source]}</p>
+      {source === 'file' && !fileTrusted && (
+        <p className="risk" role="alert">Ces commandes viennent du dépôt et n’ont pas été approuvées : relis-les avant d’enregistrer, elles seront ensuite lancées sans demande.</p>
+      )}
       {fileError && <p className="error" role="alert">{fileError}</p>}
       <div className="settings-card">
         <div className="settings-row">
@@ -64,7 +69,7 @@ export function LaunchSettingsView({ form, source, fileError, dirty, onChange, o
   )
 }
 
-const EMPTY_STATE: LaunchSettingsState = { saved: null, file: null, fileError: null }
+const EMPTY_STATE: LaunchSettingsState = { saved: null, file: null, fileError: null, fileTrusted: false }
 
 /** The « Tester la PR » commands of `repo`, set here instead of in `.canopy/config.json`, which they start from. */
 export function LaunchSettings({ repo, onDirtyChange }: { repo: string; onDirtyChange: (dirty: boolean) => void }): React.JSX.Element {
@@ -124,7 +129,7 @@ export function LaunchSettings({ repo, onDirtyChange }: { repo: string; onDirtyC
 
   return (
     <>
-      {loaded && <LaunchSettingsView form={form} source={source} fileError={state.fileError} dirty={dirty}
+      {loaded && <LaunchSettingsView form={form} source={source} fileError={state.fileError} fileTrusted={state.fileTrusted} dirty={dirty}
         onChange={(f) => { setForm(f); setNotice(null) }}
         onSave={save}
         onCancel={() => { setForm(baseline); setError(null); setNotice(null) }}

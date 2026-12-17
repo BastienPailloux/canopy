@@ -103,7 +103,13 @@ export interface CanopyService {
 /** What « Tester la PR » runs: commands to run once, then long-running services. From `.canopy/config.json` or the repo's settings. */
 export interface CanopyConfig { setup: string[]; services: CanopyService[] }
 /** The « Tester la PR » settings of a repo: its setting, and its `.canopy/config.json` to start from (or why it cannot be read). */
-export interface LaunchSettingsState { saved: CanopyConfig | null; file: CanopyConfig | null; fileError: string | null }
+export interface LaunchSettingsState {
+  saved: CanopyConfig | null
+  file: CanopyConfig | null
+  fileError: string | null
+  /** Whether that exact file was approved: if not, its commands are shown with a warning before they can be saved. */
+  fileTrusted: boolean
+}
 
 export type TerminalKind = 'shell' | 'setup' | 'service'
 export interface TerminalInfo {

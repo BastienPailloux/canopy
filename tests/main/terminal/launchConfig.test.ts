@@ -91,7 +91,7 @@ test('a missing setting gets the readable error, not a crash', async () => {
 test('the settings show the file of the main checkout, with no approval', async () => {
   await writeFileConfig(repo.path)
   expect(await readLaunchSettings(store, repo.path)).toEqual({
-    saved: null, file: { setup: [], services: [{ name: 'web', command: 'npm run dev', portEnv: 'PORT' }] }, fileError: null
+    saved: null, file: { setup: [], services: [{ name: 'web', command: 'npm run dev', portEnv: 'PORT' }] }, fileError: null, fileTrusted: false
   })
   expect((await repoTrust(store, repo.path)).trusted).toBe(false)
 })
@@ -111,7 +111,7 @@ test('a saved setting comes with the file', async () => {
 })
 
 test('no file: nothing to show', async () => {
-  expect(await readLaunchSettings(store, repo.path)).toEqual({ saved: null, file: null, fileError: null })
+  expect(await readLaunchSettings(store, repo.path)).toEqual({ saved: null, file: null, fileError: null, fileTrusted: false })
 })
 
 test('an invalid file gives its reason', async () => {
@@ -120,4 +120,11 @@ test('an invalid file gives its reason', async () => {
   const state = await readLaunchSettings(store, repo.path)
   expect(state.file).toBeNull()
   expect(state.fileError).toMatch(/^\.canopy\/config\.json invalide : JSON illisible/)
+})
+
+test('the settings say whether the file shown was approved', async () => {
+  await writeFileConfig(repo.path)
+  expect((await readLaunchSettings(store, repo.path)).fileTrusted).toBe(false)
+  await approveConfig(store, repo.path, (await repoTrust(store, repo.path)).configHash)
+  expect((await readLaunchSettings(store, repo.path)).fileTrusted).toBe(true)
 })

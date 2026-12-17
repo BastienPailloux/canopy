@@ -39,15 +39,15 @@ const F = { setup: ['npm install'], services: [{ name: 'app', command: 'npm run 
 
 describe('what the launch form starts from', () => {
   it('the saved setting wins over the file', () => {
-    expect(launchBaseline({ saved: S, file: F, fileError: null })).toEqual({ source: 'saved', form: toForm(S) })
+    expect(launchBaseline({ saved: S, file: F, fileError: null, fileTrusted: true })).toEqual({ source: 'saved', form: toForm(S) })
   })
 
   it('without a setting, the file', () => {
-    expect(launchBaseline({ saved: null, file: F, fileError: null })).toEqual({ source: 'file', form: toForm(F) })
+    expect(launchBaseline({ saved: null, file: F, fileError: null, fileTrusted: true })).toEqual({ source: 'file', form: toForm(F) })
   })
 
   it('neither: an empty form, even when the file could not be read', () => {
-    expect(launchBaseline({ saved: null, file: null, fileError: 'x' })).toEqual({ source: 'none', form: toForm(null) })
+    expect(launchBaseline({ saved: null, file: null, fileError: 'x', fileTrusted: false })).toEqual({ source: 'none', form: toForm(null) })
   })
 })
 

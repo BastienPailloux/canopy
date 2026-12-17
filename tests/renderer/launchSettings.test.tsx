@@ -5,8 +5,8 @@ import { toForm, type LaunchSource } from '../../src/renderer/shell/launchForm'
 
 const noop = (): void => undefined
 const CONFIG = { setup: ['npm ci'], services: [{ name: 'web', command: 'npm run dev', portEnv: 'PORT' }] }
-const html = (source: LaunchSource, form = toForm(null), fileError: string | null = null): string =>
-  renderToStaticMarkup(<LaunchSettingsView form={form} source={source} fileError={fileError} dirty={false}
+const html = (source: LaunchSource, form = toForm(null), fileError: string | null = null, fileTrusted = true): string =>
+  renderToStaticMarkup(<LaunchSettingsView form={form} source={source} fileError={fileError} fileTrusted={fileTrusted} dirty={false}
     onChange={noop} onSave={noop} onCancel={noop} onReset={noop} />)
 
 describe('LaunchSettings', () => {
@@ -29,6 +29,12 @@ describe('LaunchSettings', () => {
     expect(out).toContain('Revenir au fichier')
     expect(out).toContain('npm run dev')
     expect(out).toContain('npm ci')
+  })
+
+  it('commands of a file never approved come with a warning', () => {
+    expect(html('file', toForm(CONFIG), null, false)).toContain('Ces commandes viennent du dépôt et n’ont pas été approuvées')
+    expect(html('file', toForm(CONFIG), null, true)).not.toContain('n’ont pas été approuvées')
+    expect(html('saved', toForm(CONFIG), null, false)).not.toContain('n’ont pas été approuvées')
   })
 
   it('an unreadable file gives its reason', () => {

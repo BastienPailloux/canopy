@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { LaunchSettingsState } from '../../shared/api'
 import type { AppStore } from '../appStore'
 import { mainWorktreeRoot } from '../git/worktrees'
-import { isWorktreeOf, requireTrustedRoot } from '../repoTrust'
+import { isConfigTrusted, isWorktreeOf, requireTrustedRoot } from '../repoTrust'
 import { CONFIG_FILE, parseConfig, readConfig, validateConfig, type CanopyConfig } from './config'
 
 /**
@@ -48,12 +48,14 @@ export async function readLaunchSettings(store: AppStore, cwd: string): Promise<
     raw = await readFile(join(root, CONFIG_FILE), 'utf8')
   } catch (err) {
     // Read directly rather than with readConfig: an absent file is « nothing to show », not an empty config.
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { saved, file: null, fileError: null }
-    return { saved, file: null, fileError: `.canopy/config.json invalide : ${(err as Error).message}` }
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { saved, file: null, fileError: null, fileTrusted: false }
+    return { saved, file: null, fileError: `.canopy/config.json invalide : ${(err as Error).message}`, fileTrusted: false }
   }
   try {
-    return { saved, file: parseConfig(raw), fileError: null }
+    const file = parseConfig(raw)
+    // Its commands come with the branch: the settings warn before they become the user's own setting.
+    return { saved, file, fileError: null, fileTrusted: await isConfigTrusted(store, root) }
   } catch (err) {
-    return { saved, file: null, fileError: (err as Error).message }
+    return { saved, file: null, fileError: (err as Error).message, fileTrusted: false }
   }
 }
