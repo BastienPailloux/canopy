@@ -419,6 +419,23 @@ test.describe('single repo', () => {
     await expect(page.getByTestId('group-name')).toHaveText(['Plus tard', 'Bloqué'], { timeout: 20_000 })
   })
 
+  test('orders groups with the keyboard', async () => {
+    await newGroup('Bloqué')
+    await newGroup('Plus tard')
+    await expect(page.getByTestId('group-name')).toHaveText(['Bloqué', 'Plus tard'])
+    await group('Plus tard').getByTestId('group-handle').focus()
+    await page.keyboard.press('Space')
+    const announced = page.locator('[id^="DndLiveRegion"]')
+    await expect(announced).toHaveText('Au-dessus de « Plus tard ».')
+    // @dnd-kit listens to the arrows from a setTimeout queued at pick-up: let it run first.
+    await page.evaluate(() => new Promise<void>((done) => setTimeout(done)))
+    await page.keyboard.press('ArrowUp')
+    await expect(announced).toHaveText('Au-dessus de « Bloqué ».')
+    await page.keyboard.press('Space')
+    await expect(page.getByTestId('group-name')).toHaveText(['Plus tard', 'Bloqué'])
+    await expect.poll(storedNames).toEqual(['Plus tard', 'Bloqué'])
+  })
+
   test('drops on a collapsed group without expanding it', async () => {
     await newGroup('Bloqué')
     await group('Bloqué').getByRole('button', { name: 'Replier Bloqué' }).click()
