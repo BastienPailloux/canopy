@@ -37,10 +37,19 @@ export function updateGroups(fn: (g: WorktreeGroups) => WorktreeGroups | null): 
   save(folder, pruned)
 }
 
-/** Takes a deleted worktree out of its group; no prune, the workspace may still list it. */
+// Paths forgotten while the groups of `pendingFolder` are not readable yet; applied when a load succeeds.
+let pending = new Set<string>()
+let pendingFolder: string | null = null
+
+/** Takes a deleted worktree out of its group; no prune, the workspace may still list it. Queued until the groups are loaded. */
 export function forgetPath(path: string): void {
   const { folder, groups, status } = useGroups.getState()
-  if (folder === null || status !== 'ready') return
+  if (folder === null) return
+  if (status !== 'ready') {
+    if (pendingFolder !== folder) { pending = new Set(); pendingFolder = folder }
+    pending.add(path)
+    return
+  }
   const next = moveTo(groups, path, null)
   if (next === groups) return
   useGroups.setState({ groups: next })
@@ -68,12 +77,20 @@ export function connectGroups(): () => void {
     seen = workspace
     if (root === current && !retry) return
     current = root
+    if (!retry) { pending = new Set(); pendingFolder = null }
     const mine = ++token
     // A retry keeps its error on screen until a read succeeds.
     useGroups.setState(retry ? { status: 'loading' } : { folder: root, groups: EMPTY_GROUPS, error: null, status: 'loading' })
     if (root === null) return
     window.canopy.worktreeGroups(root).then(
-      (groups) => { if (mine === token) useGroups.setState({ groups, error: null, status: 'ready' }) },
+      (groups) => {
+        if (mine !== token) return
+        let next = groups
+        if (pendingFolder === root) for (const p of pending) next = moveTo(next, p, null)
+        pending = new Set(); pendingFolder = null
+        useGroups.setState({ groups: next, error: null, status: 'ready' })
+        if (next !== groups) save(root, next)
+      },
       (e) => { if (mine === token) useGroups.setState({ status: 'failed', error: `Lecture des groupes impossible : ${message(e)}` }) }
     )
   }
