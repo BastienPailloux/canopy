@@ -1,16 +1,68 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ConversationMatch, findMatches, locate, matchRanges } from './conversationSearch'
+import { ConversationSearchBar } from './ConversationSearchBar'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
 import { pinnedLabel, pinnedUserIndex } from './pinnedPrompt'
 import { QuestionCard, questionsOf } from './QuestionCard'
 import { interrupt, type SessionTab, useSessions } from './sessionStore'
-import { FOLLOW_PX, stillFollowing } from './follow'
+import { followAfterScroll, followAfterWheel, stillFollowing } from './follow'
 import { ToolCard } from './ToolCard'
 import type { TranscriptItem } from './transcript'
 
 const ESTIMATED_ROW_PX = 72
 const OVERSCAN_ROWS = 8
+const MATCH = 'conversation-match'
+const MATCH_CURRENT = 'conversation-match-current'
+/** Stands for the last occurrence, whatever arrives: a new query starts from the latest message. */
+const LAST = Number.MAX_SAFE_INTEGER
+
+interface SearchState { query: string; current: number; focusSeq: number }
+
+// Chips (recording, PDF) are labels, not the message: the search does not see them either.
+const SKIPPED = '.rec-chip, .doc-chips'
+
+function textNodes(row: Element): Text[] {
+  const nodes: Text[] = []
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement?.closest(SKIPPED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+  })
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text)
+  return nodes
+}
+
+function clearHighlights(): void {
+  CSS.highlights.delete(MATCH)
+  CSS.highlights.delete(MATCH_CURRENT)
+}
+
+/**
+ * Highlights the query in the rows on screen, from their rendered text: the virtualized rows
+ * off screen are not in the page. The current occurrence is the `nth` one of its row.
+ */
+function highlightRows(list: HTMLElement, items: TranscriptItem[], query: string, target: ConversationMatch | undefined): void {
+  const all: Range[] = []
+  const current: Range[] = []
+  for (const row of list.querySelectorAll<HTMLElement>('[data-index]')) {
+    const index = Number(row.dataset.index)
+    const kind = items[index]?.kind
+    if (kind !== 'user' && kind !== 'assistant') continue
+    const nodes = textNodes(row)
+    const lengths = nodes.map((n) => n.data.length)
+    matchRanges(nodes.map((n) => n.data).join(''), query).forEach(([start, end], nth) => {
+      const [a, oa] = locate(lengths, start)
+      const [b, ob] = locate(lengths, end)
+      const range = new Range()
+      range.setStart(nodes[a], oa)
+      range.setEnd(nodes[b], ob)
+      if (target?.index === index && target.nth === nth) current.push(range)
+      else all.push(range)
+    })
+  }
+  CSS.highlights.set(MATCH, new Highlight(...all))
+  CSS.highlights.set(MATCH_CURRENT, new Highlight(...current))
+}
 
 const Item = memo(function Item(props: { item: TranscriptItem; cwd: string; onInterrupt?: () => void }): React.JSX.Element {
   const { item, cwd, onInterrupt } = props
@@ -75,6 +127,8 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
   const following = useRef(true)
   /** Where the last follow left the scroll. */
   const autoTop = useRef<number | undefined>(undefined)
+  /** The scroll at the last scroll event, to tell a scroll down from a scroll up. */
+  const lastTop = useRef(0)
   const [pinned, setPinned] = useState<number>()
   const rows = useVirtualizer({
     count: items.length,
@@ -86,6 +140,23 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
   })
   const total = rows.getTotalSize()
   const onInterrupt = useCallback(() => interrupt(tab.id), [tab.id])
+  const [search, setSearch] = useState<SearchState | null>(null)
+  const query = search?.query ?? ''
+  const matches = useMemo(() => (search ? findMatches(items, query) : []), [items, query, search !== null])
+  const currentIndex = matches.length ? Math.min(search?.current ?? 0, matches.length - 1) : -1
+  const target = currentIndex >= 0 ? matches[currentIndex] : undefined
+
+  // Only while Sessions is shown, and not from the menu: a menu ⌘F would take it from Monaco in Code.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.metaKey && !e.shiftKey && !e.altKey && !e.ctrlKey && e.key.toLowerCase() === 'f')) return
+      if (document.querySelector('[aria-modal="true"]')) return
+      e.preventDefault()
+      setSearch((s) => ({ query: s?.query ?? '', current: s?.current ?? LAST, focusSeq: (s?.focusSeq ?? 0) + 1 }))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   useLayoutEffect(() => {
     const el = scroller.current
@@ -99,10 +170,41 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
   const onScroll = (): void => {
     const el = scroller.current
     if (!el) return
-    following.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_PX
+    following.current = followAfterScroll(following.current, el, lastTop.current)
+    lastTop.current = el.scrollTop
     // The rendered range may still be stale here, measurements are not.
     const row = rows.getVirtualItemForOffset(el.scrollTop)
     setPinned(row ? pinnedUserIndex(items, [row], el.scrollTop) : undefined)
+  }
+
+  // Brings the current occurrence on screen; the list stops following the end meanwhile.
+  useEffect(() => {
+    if (!target) return
+    following.current = false
+    rows.scrollToIndex(target.index, { align: 'center' })
+  }, [target?.index, target?.nth, query])
+
+  // After every render: scrolling and streaming mount other rows, whose text must be highlighted too.
+  useEffect(() => {
+    if (!search || !list.current || !matches.length) { clearHighlights(); return }
+    highlightRows(list.current, items, query, target)
+  })
+  useEffect(() => clearHighlights, [])
+
+  const step = (delta: 1 | -1): void => {
+    if (!matches.length) return
+    setSearch((s) => s && { ...s, current: (currentIndex + delta + matches.length) % matches.length })
+  }
+  const closeSearch = (): void => {
+    setSearch(null)
+    clearHighlights()
+    document.getElementById('composer')?.focus()
+  }
+  const position = !search || !query.trim() ? null : matches.length ? `${currentIndex + 1} / ${matches.length}` : 'Aucun résultat'
+
+  const onWheel = (event: React.WheelEvent): void => {
+    const el = scroller.current
+    if (el) following.current = followAfterWheel(following.current, event.deltaY, el)
   }
 
   const goToPinned = (): void => {
@@ -115,8 +217,14 @@ export function Conversation(props: { tab: SessionTab }): React.JSX.Element {
 
   return (
     <>
-      <div className="conversation" ref={scroller} onScroll={onScroll} data-testid="conversation">
-        {pinnedItem?.kind === 'user' && (
+      <div className="conversation" ref={scroller} onScroll={onScroll} onWheel={onWheel} data-testid="conversation">
+        {search && (
+          <ConversationSearchBar query={query} position={position} focusSeq={search.focusSeq}
+            onQuery={(q) => setSearch((s) => s && { ...s, query: q, current: LAST })}
+            onStep={step} onClose={closeSearch} />
+        )}
+        {/* Hidden while searching: both stick to the top right. */}
+        {!search && pinnedItem?.kind === 'user' && (
           <div className="pinned-prompt-anchor">
             <button type="button" className="pinned-prompt" data-testid="pinned-prompt"
               title="Revenir à ce message" onClick={goToPinned}>

@@ -754,3 +754,79 @@
   font: inherit;
   resize: vertical;
 }
+/* Zero height, like the pinned prompt: sticks to the top right without pushing the rows down. */
+.conversation-search-anchor {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 0;
+  display: flex;
+  /* Not stretched to the anchor's zero height. */
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 0 12px;
+}
+.conversation-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.conversation-search:focus-within {
+  border-color: var(--accent);
+}
+.conversation-search input {
+  width: 200px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+}
+.conversation-search-count {
+  padding: 0 4px;
+  color: var(--fg-3);
+  font-size: 11.5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.conversation-search-btn {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg-2);
+  cursor: pointer;
+}
+/* The bar's border shows the focus; the global ring would draw a second frame inside it. */
+.conversation-search input:focus-visible {
+  outline: none;
+}
+.conversation-search-btn:hover:not(:disabled) {
+  background: var(--selected);
+  color: var(--fg);
+}
+.conversation-search-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+::highlight(conversation-match) {
+  background-color: rgba(227, 179, 65, 0.3);
+  color: inherit;
+}
+::highlight(conversation-match-current) {
+  background-color: var(--warn);
+  color: var(--bg);
+}

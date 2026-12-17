@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { create } from 'zustand'
-import type { CleanupRequest, MergeMethod, PrDetail } from '../../shared/pr'
+import type { AutoClosedEvent, CleanupRequest, MergeMethod, PrDetail } from '../../shared/pr'
 import type { Worktree } from '../../shared/types'
 import { RemoveWorktreeDialog } from '../shell/RemoveWorktreeDialog'
 import { forget } from '../shell/useWorktrees'
@@ -8,7 +8,7 @@ import { useApp } from '../store'
 import { rescan } from '../tickets/launchFlow'
 import { useLinear } from '../tickets/linearStore'
 import { useTickets } from '../tickets/ticketStore'
-import { mergeThenFinish, runAfterMerge, type AfterMergeInput } from './afterMerge'
+import { autoClosedLines, mergeThenFinish, runAfterMerge, shouldHandle, ticketDone, type AfterMergeInput } from './afterMerge'
 import { defaultBody, defaultMethod, defaultSubject, isConventional, linkedTicket, mergedHow, mergeGates, mergeStatus, METHODS, type GateAction, type GateId, type MergeGate } from './mergeModel'
 import { act, fixCheck, usePr } from './prStore'
 import './pr.css'
@@ -103,6 +103,48 @@ async function onAutoMerged(payload: unknown): Promise<void> {
 /** Listens to `pr:autoMerged`. Returns the stop function. */
 export function connectAfterMerge(): () => void {
   return window.canopy.on('pr:autoMerged', (payload) => { void onAutoMerged(payload) })
+}
+
+const RESULT_KINDS = new Set(['removed', 'removeFailed', 'ignored', 'ahead', 'dirty', 'switched', 'failed'])
+
+/** A `worktree:autoClosed` payload, or null: main sends it, but a malformed one must not break the window. */
+function parseAutoClosed(payload: unknown): AutoClosedEvent | null {
+  const p = payload as Partial<AutoClosedEvent> | null
+  if (typeof p?.repo !== 'string' || typeof p.cwd !== 'string' || typeof p.branch !== 'string') return null
+  if (typeof p.number !== 'number' || !Number.isSafeInteger(p.number)) return null
+  if (typeof p.result?.kind !== 'string' || !RESULT_KINDS.has(p.result.kind)) return null
+  return p as AutoClosedEvent
+}
+
+/**
+ * `worktree:autoClosed`: main closed (or switched, or kept) a worktree whose PR GitHub merged outside the tab. Only a
+ * window that lists it moves the linked ticket to Done, once the worktree left the branch; every window refreshes.
+ */
+async function onAutoClosed(payload: unknown): Promise<void> {
+  const e = parseAutoClosed(payload)
+  if (!e) return
+  const key = keyOf(e.cwd, e.number)
+  if (useMerge.getState().results[key]) return
+  const s = useApp.getState()
+  const listed = [...(s.workspace?.entries.map((x) => x.worktree.path) ?? []), ...s.worktrees.map((w) => w.path)]
+  const lines = autoClosedLines(e)
+  if (shouldHandle(e.cwd, listed) && (e.result.kind === 'removed' || e.result.kind === 'switched')) {
+    const shown = s.repo === e.repo
+    // The stores hold the repo shown: another repo's tickets and Linear links are read for it.
+    const [tickets, links] = shown
+      ? [useTickets.getState().entries, useLinear.getState().links]
+      : await Promise.all([window.canopy.listTickets(e.repo).catch(() => []), window.canopy.linearLinks(e.repo).catch(() => ({}))])
+    const ticket = linkedTicket(e.branch, links, tickets)
+    if (ticket) lines.unshift(await ticketDone(ticket, e.repo, window.canopy))
+  }
+  useMerge.setState((m) => ({ results: { ...m.results, [key]: { cwd: e.cwd, number: e.number, title: `Branche ${e.branch}`, base: '', how: 'Mergée sur GitHub', lines } }, notice: key }))
+  if (e.result.kind === 'removed') forget(e.cwd)
+  await rescan(e.repo)
+}
+
+/** Listens to `worktree:autoClosed`. Returns the stop function. */
+export function connectAutoClosed(): () => void {
+  return window.canopy.on('worktree:autoClosed', (payload) => { void onAutoClosed(payload) })
 }
 
 /** The removal dialog the cleanup asks for, and the result of a merge whose PR the tab no longer shows. */

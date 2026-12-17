@@ -16,6 +16,7 @@ vi.mock('../../src/renderer/tickets/linearStore', () => ({ reloadLinearLinks }))
 const { defaultBranchName, launchText, runDepsLaunch, runLaunch, runLinearLaunch } = await import('../../src/renderer/tickets/launchFlow')
 const { useApp } = await import('../../src/renderer/store')
 const { useTickets } = await import('../../src/renderer/tickets/ticketStore')
+const { useGroups } = await import('../../src/renderer/shell/groupStore')
 
 const ticket = (title: string): Ticket => ({
   id: 'CAN-1', title, description: '', status: 'todo', priority: 'none', labels: [], subtasks: [], created: '', updated: '', archived: false
@@ -218,5 +219,46 @@ describe('runDepsLaunch', () => {
   it('does not ask Claude when not asked to', async () => {
     await runDepsLaunch('/r', { branch: 'chore/x', target: { kind: 'new', base: 'main' } }, [tar], { startClaude: false })
     expect(calls.filter((c) => !c.startsWith('setView'))).toEqual(['depsLaunch'])
+  })
+})
+
+describe('launches and groups', () => {
+  const grouped = { groups: [{ id: 'g', name: 'Pause', icon: 'pause' as const, color: 'gray' as const, collapsed: true, paths: [NEW.path] }] }
+  const setWorktreeGroups = vi.fn(async () => undefined)
+  beforeEach(() => {
+    setWorktreeGroups.mockClear()
+    useApp.setState({ repo: '/r', worktree: '/r', worktrees: [MAIN], orphans: [], workspace: null, view: 'tickets' })
+    useGroups.setState({ folder: '/r', groups: grouped, error: null, status: 'ready' })
+    vi.stubGlobal('window', {
+      canopy: {
+        setWorktreeGroups,
+        launchTicket: vi.fn(async () => ({ worktree: NEW.path, ticket: ticket('x') })),
+        linearLaunch: vi.fn(async () => ({ worktree: NEW.path, issue: { id: 'ENG-1', title: 't', description: '', url: '' } })),
+        depsLaunch: vi.fn(async () => ({ worktree: NEW.path })),
+        listWorktrees: vi.fn(async () => [MAIN, NEW])
+      }
+    })
+  })
+  afterEach(() => { vi.unstubAllGlobals(); useGroups.setState({ folder: null, status: 'loading' }) })
+
+  // A worktree removed outside Canopy leaves its path in its group: the new one at that path must not land there.
+  it('a ticket launched into a new worktree arrives ungrouped', async () => {
+    await runLaunch('/r', REQ, { startClaude: false })
+    expect(useGroups.getState().groups.groups[0].paths).toEqual([])
+    expect(setWorktreeGroups).toHaveBeenCalledTimes(1)
+  })
+
+  it('a Linear or deps launch into a new worktree arrives ungrouped too', async () => {
+    await runLinearLaunch('/r', { id: 'ENG-1', branch: 'feat/x', target: { kind: 'new', base: 'main' } }, { startClaude: false })
+    expect(useGroups.getState().groups.groups[0].paths).toEqual([])
+    useGroups.setState({ groups: grouped })
+    await runDepsLaunch('/r', { branch: 'fix/x', target: { kind: 'new', base: 'main' } }, [], { startClaude: false })
+    expect(useGroups.getState().groups.groups[0].paths).toEqual([])
+  })
+
+  it('a launch into an existing worktree keeps it in its group', async () => {
+    await runLaunch('/r', { ...REQ, target: { kind: 'existing', worktree: NEW.path, base: 'main' } }, { startClaude: false })
+    expect(useGroups.getState().groups).toEqual(grouped)
+    expect(setWorktreeGroups).not.toHaveBeenCalled()
   })
 })

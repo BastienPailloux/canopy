@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { connectSessions, useSessions } from '../../src/renderer/sessions/sessionStore'
 import { useApp } from '../../src/renderer/store'
 import { useLayout } from '../../src/renderer/shell/layoutStore'
+import { useGroups } from '../../src/renderer/shell/groupStore'
 import { connectShortcutContext, nextWorktree, runShortcut, showsSidebar, worktreeCycle, type ShortcutDeps } from '../../src/renderer/shell/shortcuts'
 import { SHORTCUTS } from '../../src/shared/shortcuts'
 import type { Workspace, WorkspaceEntry, Worktree } from '../../src/shared/types'
+import { EMPTY_GROUPS, type WorktreeGroup, type WorktreeGroups } from '../../src/shared/worktreeGroups'
 
 beforeEach(() => { useSessions.setState({ focusRequest: null }); useApp.setState({ view: 'sessions', repo: null, worktree: null, worktrees: [], orphans: [], workspace: null, dialog: null }) })
 afterEach(() => { vi.unstubAllGlobals() })
@@ -53,6 +55,17 @@ it('worktree-next walks the active repo list only', () => {
   expect(useApp.getState().repo).toBe('/a')
   runShortcut('worktree-previous', deps())
   expect(useApp.getState().worktree).toBe('/a')
+})
+
+it('worktree-next skips the worktrees the sidebar hides in a collapsed group', () => {
+  useApp.setState({ repo: '/a', worktree: '/a', worktrees: [wt('/a'), wt('/b'), wt('/c')] })
+  useGroups.setState({ groups: { groups: [{ id: 'g', name: 'Pause', icon: 'pause', color: 'gray', collapsed: true, paths: ['/b'] }] } })
+  try {
+    runShortcut('worktree-next', deps())
+    expect(useApp.getState().worktree).toBe('/c')
+  } finally {
+    useGroups.setState({ groups: EMPTY_GROUPS })
+  }
 })
 
 it('new-session opens a tab on the active worktree and shows Sessions', () => {
@@ -149,8 +162,32 @@ it('worktreeCycle follows the sidebar order of the active repo, without the spac
   }
   // git lists them in another order, and knows one the scan has not seen yet.
   const live = [wt('/a'), wt('/a/zed'), wt('/a/alpha'), wt('/a/new')]
-  expect(worktreeCycle(workspace, '/a', live)).toEqual(['/a', '/a/alpha', '/a/zed', '/a/new'])
-  expect(worktreeCycle(null, '/a', live)).toEqual(['/a', '/a/zed', '/a/alpha', '/a/new'])
+  expect(worktreeCycle(workspace, '/a', live, EMPTY_GROUPS, '/a')).toEqual(['/a', '/a/alpha', '/a/zed', '/a/new'])
+  expect(worktreeCycle(null, '/a', live, EMPTY_GROUPS, '/a')).toEqual(['/a', '/a/zed', '/a/alpha', '/a/new'])
+})
+
+describe('worktreeCycle with groups', () => {
+  const e = (path: string): WorkspaceEntry => ({ repo: '/a', repoName: 'a', worktree: wt(path), group: path === '/a' ? 'main' : 'other' })
+  const workspace: Workspace = { root: '/a', truncated: false, failed: [], entries: ['/a', '/a/b', '/a/c', '/a/d', '/a/e', '/a/f'].map(e) }
+  const live = workspace.entries.map((x) => x.worktree)
+  const grp = (id: string, paths: string[], collapsed = false): WorktreeGroup => ({ id, name: id, icon: 'folder', color: 'gray', collapsed, paths })
+
+  it('follows the sidebar: ungrouped first, then each group in order with its own order', () => {
+    const groups: WorktreeGroups = { groups: [grp('g1', ['/a/e', '/a/b']), grp('g2', ['/a/c'])] }
+    expect(worktreeCycle(workspace, '/a', live, groups, '/a')).toEqual(['/a', '/a/d', '/a/f', '/a/e', '/a/b', '/a/c'])
+  })
+
+  it('skips the worktrees of a collapsed group, even those only git lists', () => {
+    const groups: WorktreeGroups = { groups: [grp('g1', ['/a/e', '/a/b', '/a/new'], true), grp('g2', ['/a/c'])] }
+    expect(worktreeCycle(workspace, '/a', [...live, wt('/a/new')], groups, '/a')).toEqual(['/a', '/a/d', '/a/f', '/a/c'])
+  })
+
+  it('keeps the active worktree of a collapsed group, where the group stands, as the starting point', () => {
+    const groups: WorktreeGroups = { groups: [grp('g1', ['/a/e', '/a/b'], true), grp('g2', ['/a/c'])] }
+    const cycle = worktreeCycle(workspace, '/a', live, groups, '/a/b')
+    expect(cycle).toEqual(['/a', '/a/d', '/a/f', '/a/b', '/a/c'])
+    expect(nextWorktree(cycle, '/a/b', 1)).toBe('/a/c')
+  })
 })
 
 it('⇧⌘H closes the help it opened, and only that dialog', () => {

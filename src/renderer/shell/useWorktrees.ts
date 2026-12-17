@@ -4,6 +4,7 @@ import type { Worktree, WorktreeStats } from '../../shared/types'
 import { dropDrafts } from '../code/drafts'
 import { forgetWorktree } from '../sessions/sessionStore'
 import { useApp } from '../store'
+import { forgetPath } from './groupStore'
 import { createOrdering, eachLimit, latestOnly, minInterval, poll, POLL_DEGRADED_MS, POLL_HEALTHY_MS } from './polling'
 import { entryPaths, listDiffers, listedPaths, outsideList } from './workspaceList'
 
@@ -16,6 +17,7 @@ const FOCUS_SCAN_MIN_MS = 10_000
 export function forget(path: string): void {
   forgetWorktree(path)
   dropDrafts(path)
+  forgetPath(path)
 }
 
 export interface StatsEntry { stats?: WorktreeStats; error?: string }

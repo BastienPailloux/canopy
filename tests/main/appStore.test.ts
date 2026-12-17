@@ -370,6 +370,25 @@ describe('autoMerges', () => {
   })
 })
 
+describe('tabMerges', () => {
+  it('remembers the PR merged from the tab across a reload, and forgets it with null', () => {
+    const s = new AppStore(file)
+    s.setTabMerge('/w', 87)
+    expect(new AppStore(file).tabMerge('/w')).toBe(87)
+    s.setTabMerge('/w', null)
+    expect(new AppStore(file).tabMerge('/w')).toBeUndefined()
+  })
+
+  it('drops a malformed entry', () => {
+    writeFileSync(file, JSON.stringify({ tabMerges: { '/w': 'x', '/v': -1, rel: 3, '/ok': 4 } }))
+    const s = new AppStore(file)
+    expect(s.tabMerge('/w')).toBeUndefined()
+    expect(s.tabMerge('/v')).toBeUndefined()
+    expect(s.tabMerge('rel')).toBeUndefined()
+    expect(s.tabMerge('/ok')).toBe(4)
+  })
+})
+
 describe('launchConfigs', () => {
   it('keeps a launch config per repo, and forgets it with null', () => {
     const a = new AppStore(file)
@@ -390,5 +409,64 @@ describe('launchConfigs', () => {
     const s = new AppStore(file)
     expect(s.launchConfig('/r/bad')).toBeNull()
     expect(s.launchConfig('/r/ok')).toEqual({ setup: [], services: [] })
+  })
+})
+
+describe('AppStore worktree groups', () => {
+  const g = (paths: string[]) => ({ groups: [{ id: 'g1', name: 'Parked', icon: 'pause' as const, color: 'blue' as const, collapsed: false, paths }] })
+
+  it('gives EMPTY_GROUPS for an unknown folder', () => {
+    expect(new AppStore(file).worktreeGroups('/ws')).toEqual({ groups: [] })
+  })
+
+  it('reads back groups written for a folder, after reopening the file', () => {
+    const store = new AppStore(file)
+    store.addRecentRepo('/ws')
+    store.setWorktreeGroups('/ws', g(['/ws/a']))
+    expect(new AppStore(file).worktreeGroups('/ws')).toEqual(g(['/ws/a']))
+  })
+
+  it('setting no groups removes the folder key from the file', () => {
+    const store = new AppStore(file)
+    store.addRecentRepo('/ws')
+    store.setWorktreeGroups('/ws', g(['/ws/a']))
+    store.setWorktreeGroups('/ws', { groups: [] })
+    expect(JSON.parse(readFileSync(file, 'utf8')).worktreeGroups).toEqual({})
+  })
+
+  it('sanitizes groups read from disk with readGroups', () => {
+    const raw = { id: 'g1', name: 'X', icon: 'pause', color: 'chartreuse', collapsed: false, paths: ['/ws/a'] }
+    writeFileSync(file, JSON.stringify({ worktreeGroups: { '/ws': { groups: [raw] }, '/bad': 3 } }))
+    const store = new AppStore(file)
+    expect(store.worktreeGroups('/ws').groups[0].color).toBe('gray')
+    expect(store.worktreeGroups('/bad')).toEqual({ groups: [] })
+  })
+
+  it('forgets groups of folders that left the recents on the next write', () => {
+    const store = new AppStore(file)
+    store.addRecentRepo('/old')
+    store.setWorktreeGroups('/old', g(['/old/a']))
+    for (let i = 0; i < 10; i++) store.addRecentRepo(`/r${i}`)
+    store.setWorktreeGroups('/r9', g(['/r9/a']))
+    expect(store.worktreeGroups('/old')).toEqual({ groups: [] })
+    expect(store.worktreeGroups('/r9')).toEqual(g(['/r9/a']))
+  })
+
+  it('ignores groups for a folder that is not a recent one', () => {
+    const store = new AppStore(file)
+    store.addRecentRepo('/ws')
+    store.setWorktreeGroups('/elsewhere', g(['/elsewhere/a']))
+    expect(store.worktreeGroups('/elsewhere')).toEqual({ groups: [] })
+    expect(JSON.parse(readFileSync(file, 'utf8')).worktreeGroups).toEqual({})
+  })
+
+  it('drops folder keys that are not absolute paths, __proto__ included', () => {
+    const raw = { id: 'g1', name: 'X', icon: 'pause', color: 'blue', collapsed: false, paths: ['/ws/a'] }
+    writeFileSync(file, `{"worktreeGroups":{"__proto__":{"groups":[${JSON.stringify(raw)}]},"rel":{"groups":[${JSON.stringify(raw)}]},"/ws":{"groups":[${JSON.stringify(raw)}]}}}`)
+    const store = new AppStore(file)
+    // A reassigned prototype would answer for any folder through `groups`.
+    expect(store.worktreeGroups('groups')).toEqual({ groups: [] })
+    expect(store.worktreeGroups('rel')).toEqual({ groups: [] })
+    expect(store.worktreeGroups('/ws').groups).toHaveLength(1)
   })
 })
