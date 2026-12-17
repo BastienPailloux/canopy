@@ -226,7 +226,7 @@ export function Settings({ onClose }: { onClose: () => void }): React.JSX.Elemen
             <button type="button" className="secondary" onClick={() => setTemplates(true)}>Modèles de tickets…</button>
           </div>
         )}
-        {repo && <LaunchSettings repo={repo} />}
+        {repo && <LaunchSettings repo={repo} onDirtyChange={() => undefined} />}
         {error && <p className="error" role="alert">{error}</p>}
         {notice && <span role="status" style={{ color: 'var(--add)', fontSize: 12 }}>{notice}</span>}
         <div className="actions">
