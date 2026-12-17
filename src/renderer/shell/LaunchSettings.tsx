@@ -74,7 +74,7 @@ export function LaunchSettings({ repo }: { repo: string }): React.JSX.Element {
     setError(null)
     setNotice(null)
     window.canopy.launchConfig(repo).then(
-      (c) => {
+      ({ saved: c }) => {
         if (!current) return
         if (c !== null) { setSaved(toForm(c)); setForm(toForm(c)) }
         setLoaded(true)

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import { AppStore } from '../../../src/main/appStore'
 import { createWorktree } from '../../../src/main/git/worktrees'
 import { approveConfig, repoTrust } from '../../../src/main/repoTrust'
-import { launchConfig, saveLaunchConfig } from '../../../src/main/terminal/launchConfig'
+import { launchConfig, readLaunchSettings, saveLaunchConfig } from '../../../src/main/terminal/launchConfig'
 import { isRepoNotTrusted } from '../../../src/shared/errors'
 import { createRepo, type TestRepo } from '../../helpers/repo'
 
@@ -86,4 +86,38 @@ test('the size cap counts bytes, not characters', async () => {
 
 test('a missing setting gets the readable error, not a crash', async () => {
   await expect(saveLaunchConfig(store, repo.path, undefined)).rejects.toThrow(/^Réglage invalide : un objet est attendu/)
+})
+
+test('the settings show the file of the main checkout, with no approval', async () => {
+  await writeFileConfig(repo.path)
+  expect(await readLaunchSettings(store, repo.path)).toEqual({
+    saved: null, file: { setup: [], services: [{ name: 'web', command: 'npm run dev', portEnv: 'PORT' }] }, fileError: null
+  })
+  expect((await repoTrust(store, repo.path)).trusted).toBe(false)
+})
+
+test('from a worktree, the settings read the main checkout file', async () => {
+  await writeFileConfig(repo.path)
+  const wt = await createWorktree(repo.path, { name: 'alpha', branch: 'feat/alpha', base: 'main', parentDir: dir })
+  expect((await readLaunchSettings(store, wt.path)).file?.services[0].name).toBe('web')
+})
+
+test('a saved setting comes with the file', async () => {
+  await writeFileConfig(repo.path)
+  await saveLaunchConfig(store, repo.path, SETTINGS)
+  const state = await readLaunchSettings(store, repo.path)
+  expect(state.saved).toEqual(SETTINGS)
+  expect(state.file).not.toBeNull()
+})
+
+test('no file: nothing to show', async () => {
+  expect(await readLaunchSettings(store, repo.path)).toEqual({ saved: null, file: null, fileError: null })
+})
+
+test('an invalid file gives its reason', async () => {
+  await mkdir(join(repo.path, '.canopy'), { recursive: true })
+  await writeFile(join(repo.path, '.canopy', 'config.json'), '{')
+  const state = await readLaunchSettings(store, repo.path)
+  expect(state.file).toBeNull()
+  expect(state.fileError).toMatch(/^\.canopy\/config\.json invalide : JSON illisible/)
 })

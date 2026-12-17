@@ -102,6 +102,8 @@ export interface CanopyService {
 }
 /** What « Tester la PR » runs: commands to run once, then long-running services. From `.canopy/config.json` or the repo's settings. */
 export interface CanopyConfig { setup: string[]; services: CanopyService[] }
+/** The « Tester la PR » settings of a repo: its setting, and its `.canopy/config.json` to start from (or why it cannot be read). */
+export interface LaunchSettingsState { saved: CanopyConfig | null; file: CanopyConfig | null; fileError: string | null }
 
 export type TerminalKind = 'shell' | 'setup' | 'service'
 export interface TerminalInfo {
@@ -388,8 +390,8 @@ export interface CanopyApi {
   removeTerminal(id: string): Promise<void>
   /** The last 2000 lines and the `end` of the `terminal:data` events they include. */
   terminalSnapshot(id: string): Promise<{ data: string; end: number }>
-  /** The « Tester la PR » config set in the settings for `cwd`'s repo, or null when `.canopy/config.json` applies. */
-  launchConfig(cwd: string): Promise<CanopyConfig | null>
+  /** The « Tester la PR » config set in the settings for `cwd`'s repo (null when `.canopy/config.json` applies), with that file as read in the main checkout. */
+  launchConfig(cwd: string): Promise<LaunchSettingsState>
   /** Sets that config for `cwd`'s repo, or removes it with null. Rejects with a readable message if it is not valid. */
   setLaunchConfig(cwd: string, config: CanopyConfig | null): Promise<void>
   /**
