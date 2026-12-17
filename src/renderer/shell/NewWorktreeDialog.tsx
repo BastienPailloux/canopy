@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BaseRef } from '../../shared/types'
+import { createWorktree } from './groupStore'
 import { useModal } from './useModal'
 
 /** Folder name of a branch: without its remote, its slashes flattened. */
@@ -43,7 +44,7 @@ export function NewWorktreeDialog(props: {
     setBusy(true)
     setError(null)
     try {
-      const wt = await window.canopy.createWorktree(props.repo, {
+      const wt = await createWorktree(props.repo, {
         name: folderName(chosen),
         branch: chosen,
         ...(existing ? { existing: true } : base !== '' ? { base } : {}),

@@ -179,7 +179,7 @@ test('a binary file shows a message, and the filter finds files, the most releva
   await openCode()
   await page.getByTestId('scope-changed').click()
   await treeFile('logo.bin').click()
-  await expect(page.getByRole('status')).toContainText('binaire')
+  await expect(page.getByRole('status').and(page.locator('.code-message'))).toContainText('binaire')
 
   await page.getByRole('button', { name: 'Tout le repo' }).click()
   await page.getByLabel('Filtrer les fichiers').fill('alp')
