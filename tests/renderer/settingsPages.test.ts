@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolvePage, settingsGroups } from '../../src/renderer/shell/settings/pages'
+import { leaveNow, resolvePage, settingsGroups } from '../../src/renderer/shell/settings/pages'
 
 const APP = { label: 'Application', pages: [{ id: 'account', label: 'Compte Claude' }, { id: 'linear', label: 'Linear' }, { id: 'trusted', label: 'Dépôts approuvés' }] }
 
@@ -18,5 +18,17 @@ describe('settings pages', () => {
     expect(resolvePage('launch', null)).toBe('account')
     expect(resolvePage('launch', '/r')).toBe('launch')
     expect(resolvePage('linear', null)).toBe('linear')
+  })
+})
+
+describe('leaving a settings page', () => {
+  it('goes at once without edits, asks with some', () => {
+    expect(leaveNow(false, { kind: 'close' }, 'launch')).toBe(true)
+    expect(leaveNow(true, { kind: 'close' }, 'launch')).toBe(false)
+    expect(leaveNow(true, { kind: 'page', page: 'linear' }, 'launch')).toBe(false)
+  })
+
+  it('the page already shown is no leaving', () => {
+    expect(leaveNow(true, { kind: 'page', page: 'launch' }, 'launch')).toBe(true)
   })
 })

@@ -23,3 +23,11 @@ export function settingsGroups(repo: string | null): SettingsGroup[] {
 export function resolvePage(page: SettingsPageId, repo: string | null): SettingsPageId {
   return repo === null && REPO_PAGES.includes(page) ? 'account' : page
 }
+
+/** Where the user asked to go from the page shown. */
+export type Leave = { kind: 'page'; page: SettingsPageId } | { kind: 'close' }
+
+/** Whether to go without asking: nothing unsaved, or nowhere new to go. */
+export function leaveNow(dirty: boolean, leave: Leave, current: SettingsPageId): boolean {
+  return !dirty || (leave.kind === 'page' && leave.page === current)
+}

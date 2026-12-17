@@ -119,6 +119,23 @@ async function openManager(): Promise<void> {
   await expect(entry('Bug')).toBeVisible()
 }
 
+test('the templates close over unsaved settings without asking, and the settings still keep the edit', async () => {
+  await launch()
+  await page.getByRole('button', { name: 'Réglages' }).click()
+  await settings().getByRole('navigation').getByRole('button', { name: 'Tickets', exact: true }).click()
+  const prefix = settings().getByTestId('ticket-prefix')
+  await expect(prefix).not.toHaveValue('')
+  await prefix.fill('ZZ')
+  await settings().getByRole('button', { name: 'Modèles de tickets…' }).click()
+  await expect(entry('Bug')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(manager()).toHaveCount(0)
+  await expect(page.getByRole('alertdialog', { name: 'Abandonner les modifications ?' })).toHaveCount(0)
+  await expect(prefix).toHaveValue('ZZ')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('alertdialog', { name: 'Abandonner les modifications ?' })).toBeVisible()
+})
+
 test('edits a template and uses it', async () => {
   await openManager()
   await entry('Bug').click()

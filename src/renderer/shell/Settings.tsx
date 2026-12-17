@@ -5,7 +5,7 @@ import { useModal } from './useModal'
 import { TemplatesDialog } from '../tickets/TemplatesDialog'
 import { AccountPage } from './settings/AccountPage'
 import { LinearPage } from './settings/LinearPage'
-import { resolvePage, settingsGroups, type SettingsPageId } from './settings/pages'
+import { leaveNow, resolvePage, settingsGroups, type Leave, type SettingsPageId } from './settings/pages'
 import { SettingsPage } from './settings/SettingsPage'
 import { TicketsPage } from './settings/TicketsPage'
 import { TrustedReposPage } from './settings/TrustedReposPage'
@@ -16,32 +16,38 @@ export function Settings({ onClose }: { onClose: () => void }): React.JSX.Elemen
   const [chosen, setChosen] = useState<SettingsPageId>('account')
   const page = resolvePage(chosen, repo)
   // Whether the page shown has edits not saved yet.
-  const [, setDirty] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  // Where the user asked to go while edits were unsaved: they confirm first.
+  const [pending, setPending] = useState<Leave | null>(null)
   const [templates, setTemplates] = useState(false)
 
-  const dialog = useRef<HTMLDivElement>(null)
-  useModal(dialog, () => { onClose() })
-
-  const open = (next: SettingsPageId): void => {
-    if (next === page) return
+  const go = (leave: Leave): void => {
+    setPending(null)
+    if (leave.kind === 'close') { onClose(); return }
+    if (leave.page === page) return
     setDirty(false)
-    setChosen(next)
+    setChosen(leave.page)
   }
+  const request = (leave: Leave): void => { if (leaveNow(dirty, leave, page)) go(leave); else setPending(leave) }
+
+  const dialog = useRef<HTMLDivElement>(null)
+  // Escape while asking means « Rester ».
+  useModal(dialog, () => { if (pending) setPending(null); else request({ kind: 'close' }) })
 
   return (
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) request({ kind: 'close' }) }}>
       <div ref={dialog} className="dialog settings" role="dialog" aria-modal="true" aria-label="Réglages">
         <header className="settings-head">
           <h2>Réglages</h2>
-          <button type="button" className="icon" aria-label="Fermer" onClick={onClose}>✕</button>
+          <button type="button" className="icon" aria-label="Fermer" onClick={() => request({ kind: 'close' })}>✕</button>
         </header>
-        <div className="settings-body">
+        <div className="settings-body" inert={pending !== null}>
           <nav className="settings-nav" aria-label="Sections des réglages">
             {settingsGroups(repo).map((group) => (
               <div key={group.label} className="settings-group">
                 <span className="settings-group-label" title={group.title}>{group.label}{group.name && <span className="settings-repo">{group.name}</span>}</span>
                 {group.pages.map((p) => (
-                  <button key={p.id} type="button" aria-current={p.id === page ? 'page' : undefined} onClick={() => open(p.id)}>{p.label}</button>
+                  <button key={p.id} type="button" aria-current={p.id === page ? 'page' : undefined} onClick={() => request({ kind: 'page', page: p.id })}>{p.label}</button>
                 ))}
               </div>
             ))}
@@ -58,6 +64,18 @@ export function Settings({ onClose }: { onClose: () => void }): React.JSX.Elemen
             )}
           </div>
         </div>
+        {pending && (
+          <div className="settings-confirm">
+            <div role="alertdialog" aria-label="Abandonner les modifications ?">
+              <p>Abandonner les modifications ?</p>
+              <span>Ce que tu as saisi sur cette page n’est pas enregistré.</span>
+              <div className="settings-actions">
+                <button type="button" className="secondary" autoFocus onClick={() => setPending(null)}>Rester</button>
+                <button type="button" className="danger" onClick={() => go(pending)}>Abandonner</button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
       {/* Outside the dialog; opened last, it is the modal Escape closes. */}
       {templates && repo && <TemplatesDialog repo={repo} onClose={() => setTemplates(false)} />}

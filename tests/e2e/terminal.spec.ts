@@ -232,6 +232,43 @@ test('Réglages start « Tester la PR » from the repo\'s .canopy/config.json, t
   expect(violations).toEqual([])
 })
 
+test('Réglages ask before dropping unsaved edits', async () => {
+  await mkdir(join(repo.path, '.canopy'))
+  await writeFile(join(repo.path, '.canopy', 'config.json'), JSON.stringify({ services: [{ name: 'app', command: 'npm run dev' }] }))
+  await launch()
+  const dialog = page.getByRole('dialog', { name: 'Réglages' })
+  const nav = (name: string): Locator => dialog.getByRole('navigation').getByRole('button', { name, exact: true })
+  const confirm = page.getByRole('alertdialog', { name: 'Abandonner les modifications ?' })
+  const command = page.getByTestId('launch-settings').getByLabel('Commande du service')
+
+  await page.getByRole('button', { name: 'Réglages' }).click()
+  await nav('Tester la PR').click()
+  // Nothing typed: going elsewhere asks nothing.
+  await nav('Linear').click()
+  await expect(confirm).toHaveCount(0)
+  await nav('Tester la PR').click()
+  await command.fill('npm start')
+
+  await nav('Linear').click()
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', { name: 'Rester' }).click()
+  await expect(command).toHaveValue('npm start')
+
+  await page.keyboard.press('Escape')
+  await expect(confirm).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(confirm).toHaveCount(0)
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByRole('button', { name: 'Fermer' }).click()
+  await confirm.getByRole('button', { name: 'Abandonner' }).click()
+  await expect(dialog).toHaveCount(0)
+  await page.getByRole('button', { name: 'Réglages' }).click()
+  await nav('Tester la PR').click()
+  await expect(command).toHaveValue('npm run dev')
+  expect(violations).toEqual([])
+})
+
 test('the main process refuses scripts for a config that was not approved', async () => {
   await mkdir(join(featPath, '.canopy'))
   await writeFile(join(featPath, '.canopy', 'config.json'), JSON.stringify({ setup: ['touch pwned'], services: [] }))

@@ -854,6 +854,28 @@ button:disabled {
   overflow: hidden;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
 }
+.dialog.settings { position: relative; }
+.settings-confirm {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.settings-confirm [role='alertdialog'] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 340px;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+.settings-confirm p { margin: 0; font-weight: 600; }
+.settings-confirm span { color: var(--fg-3); font-size: 12.5px; line-height: 1.5; }
+.settings-confirm .settings-actions { margin-top: 6px; }
 .settings-head {
   display: flex;
   align-items: center;
