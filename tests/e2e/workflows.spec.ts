@@ -139,3 +139,70 @@ test('Réglages → Workflows: create with completion and preview, edit, reorder
   await expect(list.locator('.workflow-name')).toHaveText(['Relire la branche', 'Finaliser le ticket'])
   expect((await stored()).map((w) => w.name)).toEqual(['Relire la branche', 'Finaliser le ticket'])
 })
+
+const clickMenu = (id: string): Promise<void> =>
+  app!.evaluate(({ Menu }, itemId) => { Menu.getApplicationMenu()?.getMenuItemById(`shortcut:${itemId}`)?.click() }, id)
+
+test('launch workflows from the composer, ⌘K and ⌥⌘n: queued behind a turn, in a new session, never out of scope', async () => {
+  repo = await createRepo()
+  await repo.commit('a.txt', 'a\n')
+  const featPath = join(repo.path, '.worktrees', 'feat-a')
+  execFileSync('git', ['worktree', 'add', '-b', 'feat/a', featPath, 'main'], { cwd: repo.path, env: GIT_ENV })
+  const workflows: Workflow[] = [
+    { id: 'r', name: 'Relire', prompt: 'Relis {branch} puis merge la PR', target: 'current', mode: 'session', scope: { kind: 'all' } },
+    { id: 'p', name: 'Planifier', prompt: 'Planifie {branch}', target: 'new', mode: 'plan', scope: { kind: 'repos', roots: [repo.path] } },
+    { id: 'o', name: 'Ailleurs', prompt: 'Ailleurs', target: 'current', mode: 'session', scope: { kind: 'repos', roots: ['/ailleurs'] } }
+  ]
+  await writeFile(join(userData, 'state.json'), JSON.stringify({ recentRepos: [repo.path], workflows }))
+  await launch()
+  await expect(page.getByTestId('worktree')).toHaveCount(2, { timeout: 20_000 })
+  await page.getByTestId('worktree').filter({ hasText: 'feat/a' }).click()
+
+  // A long turn: the workflow waits for it instead of interrupting it.
+  const composer = page.getByLabel(/^Message à Claude/)
+  await composer.fill('lent')
+  await composer.press('Meta+Enter')
+  await page.getByRole('alertdialog', { name: /Faire confiance/ }).getByRole('button', { name: 'Faire confiance' }).click()
+  await expect(page.getByTestId('assistant-message').first()).toContainText('mot1', { timeout: 20_000 })
+
+  await page.getByRole('button', { name: 'Workflows ▾' }).click()
+  const menu = page.getByRole('menu', { name: 'Workflows' })
+  await expect(menu.getByRole('menuitem')).toHaveText([/Relire.*⌥⌘1/, /Planifier.*⌥⌘2/])
+  await expect(menu.getByRole('menuitem').first()).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(menu.getByRole('menuitem').nth(1)).toBeFocused()
+  await menu.getByRole('menuitem', { name: /Relire/ }).click()
+  const bubble = page.getByTestId('workflow-message')
+  await expect(bubble.locator('summary')).toHaveText('Workflow : Relire')
+  await bubble.locator('summary').click()
+  await expect(bubble).toContainText('Relis feat/a puis merge la PR')
+  await expect(bubble).toContainText('uniquement vers main. Ne merge jamais vers master')
+
+  const replies = page.getByTestId('assistant-message')
+  await expect(replies.first()).toContainText('mot40', { timeout: 20_000 })
+  await expect(replies.nth(1)).toContainText('Réponse à : Relis feat/a puis merge la PR', { timeout: 20_000 })
+  await expect(replies.nth(1)).toContainText('Garde-fou de Canopy')
+  await expect(page.getByRole('tab')).toHaveCount(1)
+
+  // From the Code screen, where Monaco holds the keys: the menu entry carries the shortcut.
+  await clickMenu('view-code')
+  await clickMenu('workflow-2')
+  await expect(page.getByRole('tab')).toHaveCount(2, { timeout: 20_000 })
+  await expect(page.getByLabel('Mode', { exact: true })).toHaveValue('plan')
+  await expect(page.getByTestId('assistant-message').last()).toContainText('Réponse à : Planifie feat/a', { timeout: 20_000 })
+
+  // « Ailleurs » is third in the settings but not of this repo: ⌥⌘3 has nothing to launch.
+  await clickMenu('workflow-3')
+  await expect(page.locator('.session-error')).toHaveText(/Aucun workflow n° 3 pour ce dépôt/)
+
+  // ⌘K: the workflows of this repo only.
+  await page.keyboard.press('Meta+k')
+  const bar = page.getByRole('dialog', { name: 'Barre de commandes' })
+  await bar.getByLabel('Chercher').fill('workflow')
+  await expect(bar.getByTestId('cmdbar-workflows').getByTestId('cmdbar-item')).toHaveText(['Workflow : Relire', 'Workflow : Planifier'])
+  await bar.getByLabel('Chercher').fill('workflow : rel')
+  await page.keyboard.press('Enter')
+  await expect(bar).toHaveCount(0)
+  await expect(page.getByTestId('workflow-message').last().locator('summary')).toHaveText('Workflow : Relire')
+  await expect(page.getByTestId('assistant-message').last()).toContainText('Réponse à : Relis feat/a', { timeout: 20_000 })
+})

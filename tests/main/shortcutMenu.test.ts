@@ -17,7 +17,8 @@ test('a repo without a worktree greys what needs a worktree', () => {
   const menu = fakeMenu()
   applyShortcutContext(menu, { repo: true, worktree: false })
   const off = Object.entries(menu.items).filter(([, i]) => !i.enabled).map(([id]) => id).sort()
-  expect(off).toEqual(['shortcut:capture-recording', 'shortcut:capture-screenshot', 'shortcut:code-focus', 'shortcut:dictation', 'shortcut:new-session', 'shortcut:worktree-next', 'shortcut:worktree-previous'])
+  expect(off).toEqual(['shortcut:capture-recording', 'shortcut:capture-screenshot', 'shortcut:code-focus', 'shortcut:dictation', 'shortcut:new-session', 'shortcut:worktree-next', 'shortcut:worktree-previous',
+    ...Array.from({ length: 9 }, (_, i) => `shortcut:workflow-${i + 1}`)].sort())
 })
 
 test('no menu, or a missing item, does not throw', () => {

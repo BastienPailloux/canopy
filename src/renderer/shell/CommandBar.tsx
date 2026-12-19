@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { rankPaths } from '../code/fileMatch'
 import { preview } from '../../shared/preview'
 import type { SearchHit, SymbolLocation } from '../../shared/types'
+import type { Workflow } from '../../shared/workflows'
+import { workflowLabel } from '../sessions/pinnedPrompt'
+import { launchWorkflow } from '../sessions/workflowLaunch'
 import { useApp } from '../store'
+import { matchWorkflows } from './commandWorkflows'
 
 const MAX_FILES = 8
 const MAX_SYMBOLS = 8
@@ -97,6 +101,31 @@ function useTextSection(cwd: string, query: string, open: (path: string, line: n
   }
 }
 
+/** The workflows of the repo, read when the bar opens: the settings may have changed them. */
+function useWorkflowSection(cwd: string, query: string, close: () => void): Section {
+  const repo = useApp((s) => s.repo)
+  const [list, setList] = useState<Workflow[]>([])
+  const [error, setError] = useState<string | undefined>()
+  useEffect(() => {
+    let live = true
+    window.canopy.workflows().then(
+      (l) => { if (live) setList(l) },
+      (e: unknown) => { if (live) setError(`Workflows indisponibles : ${errorText(e)}`) }
+    )
+    return () => { live = false }
+  }, [])
+  return {
+    id: 'workflows',
+    title: 'Workflows',
+    error: query.trim() === '' ? undefined : error,
+    items: matchWorkflows(list, repo, query).map((w) => ({
+      key: `workflow:${w.id}`,
+      label: workflowLabel(w.name),
+      run: () => { close(); void launchWorkflow(w, cwd) }
+    }))
+  }
+}
+
 function Bar(props: { cwd: string; onClose: (restoreFocus: boolean) => void }): React.JSX.Element {
   const { cwd } = props
   const [query, setQuery] = useState('')
@@ -107,10 +136,11 @@ function Bar(props: { cwd: string; onClose: (restoreFocus: boolean) => void }): 
     useApp.getState().openInCode(cwd, path, 'code', line)
   }
 
+  const workflows = useWorkflowSection(cwd, query, () => props.onClose(false))
   const files = useFileSection(cwd, query, open)
   const symbols = useSymbolSection(cwd, query.trim(), open)
   const text = useTextSection(cwd, query.trim(), open)
-  const all = [files, symbols, text]
+  const all = [workflows, files, symbols, text]
   const sections = all.filter((s) => s.items.length > 0)
   const failures = all.filter((s) => s.error)
   const flat = sections.flatMap((s) => s.items)
@@ -144,7 +174,7 @@ function Bar(props: { cwd: string; onClose: (restoreFocus: boolean) => void }): 
       <div className="cmdbar" role="dialog" aria-modal="true" aria-label="Barre de commandes" onKeyDown={onKeyDown}>
         <input autoFocus role="combobox" aria-expanded={flat.length > 0} aria-controls="cmdbar-list" aria-label="Chercher"
           aria-activedescendant={flat.length > 0 ? `cmdbar-item-${index}` : undefined}
-          placeholder="Chercher un fichier, un symbole ou du texte…" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} />
+          placeholder="Chercher un fichier, un symbole, du texte ou un workflow…" spellCheck={false} value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="cmdbar-list" id="cmdbar-list" role="listbox" ref={list}>
           {sections.map((s) => {
             const start = offset
@@ -170,7 +200,7 @@ function Bar(props: { cwd: string; onClose: (restoreFocus: boolean) => void }): 
   )
 }
 
-/** ⌘K: files, symbols and text of the active worktree. */
+/** ⌘K: workflows, files, symbols and text of the active worktree. */
 export function CommandBar(): React.JSX.Element | null {
   const cwd = useApp((s) => s.worktree)
   const [shown, setShown] = useState(false)

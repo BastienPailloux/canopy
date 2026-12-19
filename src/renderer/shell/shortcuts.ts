@@ -1,5 +1,6 @@
-import { SHORTCUTS, shortcutEnabled, type ShortcutId } from '../../shared/shortcuts'
+import { SHORTCUTS, shortcutEnabled, workflowRank, type ShortcutId } from '../../shared/shortcuts'
 import { captureJustDone, newTab, requestComposerFocus, startCaptureIn } from '../sessions/sessionStore'
+import { launchWorkflowAt } from '../sessions/workflowLaunch'
 import type { Workspace, Worktree } from '../../shared/types'
 import { useApp, type AppDialog, type View } from '../store'
 import { useLayout } from './layoutStore'
@@ -50,6 +51,8 @@ export interface ShortcutDeps {
   /** A dialog is in front: nothing may change behind it. */
   modalOpen: () => boolean
   newTab: (cwd: string) => string
+  /** The `n`-th workflow of the active repo, launched in `cwd`. */
+  launchWorkflowAt: (n: number, cwd: string) => void
 }
 
 const VIEWS: Partial<Record<ShortcutId, View>> = { 'view-sessions': 'sessions', 'view-code': 'code', 'view-tickets': 'tickets', 'view-mockups': 'mockups', 'view-deps': 'deps', 'view-review': 'review' }
@@ -88,7 +91,10 @@ export function runShortcut(id: ShortcutId, deps: ShortcutDeps): void {
   if (dialog) { app.setDialog(dialog); return }
   const worktree = app.worktree
   if (worktree === null) return
-  if (id === 'code-focus') {
+  const rank = workflowRank(id)
+  if (rank !== null) {
+    deps.launchWorkflowAt(rank, worktree)
+  } else if (id === 'code-focus') {
     toggleCodeFocus()
   } else if (id === 'worktree-next' || id === 'worktree-previous') {
     const next = nextWorktree(app.repo === null ? [] : worktreeCycle(app.workspace, app.repo, app.worktrees, useGroups.getState().groups, worktree), worktree, id === 'worktree-next' ? 1 : -1)
@@ -113,7 +119,8 @@ const isShortcutId = (v: unknown): v is ShortcutId => SHORTCUTS.some((s) => s.id
 export function connectShortcuts(): () => void {
   const deps: ShortcutDeps = {
     modalOpen: () => document.querySelector('[aria-modal="true"]') !== null,
-    newTab
+    newTab,
+    launchWorkflowAt: (n, cwd) => { void launchWorkflowAt(n, cwd) }
   }
   return window.canopy.on('menu:shortcut', (id) => { if (isShortcutId(id)) runShortcut(id, deps) })
 }

@@ -73,3 +73,11 @@ test('the Présentation menu holds the view shortcuts', () => {
   const view = top.find((i) => i.label === 'Présentation')
   expect((view?.submenu as Item[]).some((i) => i.id === 'shortcut:code-focus')).toBe(true)
 })
+
+test('a Workflows menu holds ⌥⌘1 to ⌥⌘9, one per workflow of the list', () => {
+  const top = menuTemplate({ isPackaged: true, onCloseTab: vi.fn(), onInstallCli: vi.fn(), onShortcut: vi.fn() })
+  const menu = top.find((i) => i.label === 'Workflows')
+  const entries = menu?.submenu as Item[]
+  expect(entries.map((i) => i.accelerator)).toEqual(Array.from({ length: 9 }, (_, i) => `CmdOrCtrl+Alt+${i + 1}`))
+  expect(entries[0].label).toBe('Lancer le workflow 1')
+})

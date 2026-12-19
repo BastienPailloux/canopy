@@ -3,6 +3,8 @@ import { displayKeys, SHORTCUTS, type ShortcutId } from '../../shared/shortcuts'
 import { useApp } from '../store'
 import { useModal } from './useModal'
 
+const workflowKeys = SHORTCUTS.filter((s) => s.menu === 'workflows').map((s) => displayKeys(s.accelerator))
+
 interface Row { keys: string; label: string }
 
 /** The help's sections; every shortcut of the menu belongs to one. */
@@ -22,6 +24,8 @@ export const HELP_GROUPS: { title: string; ids: ShortcutId[]; extra?: Row[] }[] 
       { keys: '⌃`', label: 'Terminal' }
     ]
   },
+  // One line for the nine: what each launches depends on the workflows of the repo.
+  { title: 'Workflows', ids: [], extra: [{ keys: `${workflowKeys[0]} … ${workflowKeys.at(-1)}`, label: 'Lancer le workflow 1 à 9 de la liste du dépôt' }] },
   { title: 'Aide', ids: ['help'] }
 ]
 
