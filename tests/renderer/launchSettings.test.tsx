@@ -37,6 +37,10 @@ describe('LaunchSettings', () => {
     expect(html('saved', toForm(CONFIG), null, false)).not.toContain('n’ont pas été approuvées')
   })
 
+  it('an unreadable file is not said to apply', () => {
+    expect(html('none', toForm(null), '.canopy/config.json invalide : JSON illisible')).not.toContain('utilise .canopy/config.json')
+  })
+
   it('an unreadable file gives its reason', () => {
     expect(html('none', toForm(null), '.canopy/config.json invalide : JSON illisible')).toMatch(/role="alert"[^>]*>\.canopy\/config\.json invalide : JSON illisible/)
   })

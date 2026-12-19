@@ -263,6 +263,20 @@ test('Réglages ask before dropping unsaved edits', async () => {
 
   await nav('Linear').click()
   await expect(confirm).toBeVisible()
+  // Tab stays in the question, the page behind it is out of reach.
+  await expect(confirm.getByRole('button', { name: 'Rester' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(confirm.getByRole('button', { name: 'Abandonner' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(confirm.getByRole('button', { name: 'Rester' })).toBeFocused()
+  // A click outside while asking does not change what « Abandonner » does.
+  await page.mouse.click(5, 5)
+  await confirm.getByRole('button', { name: 'Abandonner' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(nav('Linear')).toHaveAttribute('aria-current', 'page')
+  await nav('Tester la PR').click()
+  await command.fill('npm start')
+  await nav('Linear').click()
   await confirm.getByRole('button', { name: 'Rester' }).click()
   await expect(command).toHaveValue('npm start')
 

@@ -28,7 +28,11 @@ export function Settings({ onClose }: { onClose: () => void }): React.JSX.Elemen
     setDirty(false)
     setChosen(leave.page)
   }
-  const request = (leave: Leave): void => { if (leaveNow(dirty, leave, page)) go(leave); else setPending(leave) }
+  // While asking, a new request (a click outside) would silently change what « Abandonner » does: only the question answers.
+  const request = (leave: Leave): void => {
+    if (pending) return
+    if (leaveNow(dirty, leave, page)) go(leave); else setPending(leave)
+  }
 
   const dialog = useRef<HTMLDivElement>(null)
   // Escape while asking means « Rester ».
@@ -37,7 +41,7 @@ export function Settings({ onClose }: { onClose: () => void }): React.JSX.Elemen
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) request({ kind: 'close' }) }}>
       <div ref={dialog} className="dialog settings" role="dialog" aria-modal="true" aria-label="Réglages">
-        <header className="settings-head">
+        <header className="settings-head" inert={pending !== null}>
           <h2>Réglages</h2>
           <button type="button" className="icon" aria-label="Fermer" onClick={() => request({ kind: 'close' })}>✕</button>
         </header>

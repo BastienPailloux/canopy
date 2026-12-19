@@ -30,7 +30,8 @@ export function LaunchSettingsView({ form, source, fileError, fileTrusted, dirty
   const enterSaves = (e: React.KeyboardEvent): void => { if (e.key === 'Enter') { e.preventDefault(); if (dirty) onSave() } }
   return (
     <div className="launch-settings" data-testid="launch-settings">
-      <p className={`settings-banner${source === 'file' ? ' from-file' : ''}`}>{BANNER[source]}</p>
+      {/* An unreadable file does not apply: the alert below says why instead. */}
+      {!(source === 'none' && fileError) && <p className={`settings-banner${source === 'file' ? ' from-file' : ''}`}>{BANNER[source]}</p>}
       {source === 'file' && !fileTrusted && (
         <p className="risk" role="alert">Ces commandes viennent du dépôt et n’ont pas été approuvées : relis-les avant d’enregistrer, elles seront ensuite lancées sans demande.</p>
       )}
