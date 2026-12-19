@@ -167,3 +167,19 @@ test('reviewQueue logged out rejects with an error isGhUnavailable knows', async
   const e = await ghGateway(run).reviewQueue().catch((x: unknown) => x)
   expect(isGhUnavailable(e)).toBe(true)
 })
+
+test('prHead reads what a worktree of the PR needs, fork included', async () => {
+  const answer = { number: 12, title: 'Fix', headRefName: 'main', baseRefName: 'develop', isCrossRepository: true, url: 'https://github.com/acme/web/pull/12' }
+  const { run, calls } = runner([[['pr', 'view'], JSON.stringify(answer)]])
+  expect(await ghGateway(run).prHead('/repo', 12)).toEqual({ number: 12, title: 'Fix', head: 'main', base: 'develop', fork: true, repo: { owner: 'acme', name: 'web' } })
+  expect(calls).toEqual([{ args: ['pr', 'view', '12', '--json', 'number,title,headRefName,baseRefName,isCrossRepository,url'], cwd: '/repo', input: undefined }])
+})
+
+test('prHead rejects an answer it cannot read, or for another PR', async () => {
+  const one = (o: object) => runner([[['pr', 'view'], JSON.stringify({ number: 12, title: 'Fix', headRefName: 'b', baseRefName: 'main', isCrossRepository: false, url: 'https://github.com/acme/web/pull/12', ...o })]]).run
+  await expect(ghGateway(one({ number: 13 })).prHead('/repo', 12)).rejects.toThrow()
+  await expect(ghGateway(one({ headRefName: 5 })).prHead('/repo', 12)).rejects.toThrow()
+  await expect(ghGateway(one({ isCrossRepository: 'no' })).prHead('/repo', 12)).rejects.toThrow()
+  await expect(ghGateway(one({ url: 'https://github.com/acme/web/pull/13' })).prHead('/repo', 12)).rejects.toThrow()
+  await expect(ghGateway(one({ url: 'https://evil.com/acme/web/pull/12' })).prHead('/repo', 12)).rejects.toThrow()
+})

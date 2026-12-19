@@ -13,7 +13,7 @@ import type {
   LinearChange, LinearComment, LinearConnection, LinearField, LinearIssue, LinearIssueDetail, LinearLaunchRequest, LinearLink,
   LinearListState, LinearStatus, LinearUser, PendingEdit, SaveResult
 } from './linear'
-import type { AutoMergeEntry, CleanupOutcome, CleanupRequest, CleanupStep, PrActResult, PrAction, PrDetail, PrOptions, PrSummary } from './pr'
+import type { AutoMergeEntry, CleanupOutcome, CleanupRequest, CleanupStep, PrActResult, PrAction, PrDetail, PrOptions, PrSummary, PrWorktree } from './pr'
 import type { ReviewQueue } from './reviewQueue'
 import type { Mockup, MockupChanges, MockupFields, MockupList, MockupViewBounds } from './mockups'
 
@@ -343,6 +343,11 @@ export interface CanopyApi {
   prCleanup(cwd: string, req: CleanupRequest): Promise<CleanupOutcome>
   /** Once the worktree is removed: deletes the branch if GitHub says its PR is merged, only at that PR's head. */
   prDeleteLocalBranch(repo: string, branch: string): Promise<CleanupStep>
+  /**
+   * Opens PR `number` of `repo` in a worktree under `.worktrees/`, fork PRs included (then on `pr/<n>-<slug>`, never
+   * pushed), or brings the one already on its branch up to date, local work never overwritten. Its base becomes the branch's.
+   */
+  prOpenWorktree(repo: string, number: number): Promise<PrWorktree>
   /**
    * Follows an auto-merge enabled from the tab, or a merge GitHub queued (null: stops). Once merged, `pr:autoMerged`
    * `{ cwd, repo, req, cleanup }` comes each poll until the renderer stops it; `repo` is `cwd`'s main checkout.

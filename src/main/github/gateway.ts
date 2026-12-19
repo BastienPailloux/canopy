@@ -2,6 +2,7 @@ import { isCopilot, type PrAction, type PrActResult, type MergeMethod, type PrOp
 import { branchPrStates, runGh, type BranchPrState, type GhRunner } from '../git/pr'
 import { homedir } from 'node:os'
 import type { ReviewQueuePr } from '../../shared/reviewQueue'
+import type { PrHead } from '../git/prWorktree'
 import { PR_QUERY, REVIEW_QUEUE_QUERY, REVIEW_SEARCHES, isObj, parsePrDetail, parseReviewQueue, unreadable, viewerOf } from './query'
 
 /** Everything the PR tab asks GitHub. `ghGateway` in the app, a fake one in the e2e. */
@@ -21,9 +22,12 @@ export interface PrGateway {
   branchStates(repo: string): Promise<Map<string, BranchPrState> | null>
   /** Open PRs, any repo, where the viewer is a requested reviewer or an assignee. */
   reviewQueue(): Promise<ReviewQueuePr[]>
+  /** What a worktree of PR `number` of the repo at `cwd` needs: its branches, title and whether it comes from a fork. */
+  prHead(cwd: string, number: number): Promise<PrHead>
 }
 
 const FAILED_LOG_LINES = 20
+const PR_URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/pull\/(\d+)$/
 
 const OPTIONS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -256,6 +260,15 @@ export function ghGateway(run: GhRunner = runGh): PrGateway {
       const state = SUMMARY_STATES[String(p.state)]
       if (typeof p.number !== 'number' || !state || typeof p.title !== 'string' || typeof p.url !== 'string') throw unreadable()
       return { number: p.number, state: state === 'open' && p.isDraft ? 'draft' : state, title: p.title, url: p.url }
+    },
+
+    async prHead(cwd, number) {
+      const p = json(await gh(['pr', 'view', String(number), '--json', 'number,title,headRefName,baseRefName,isCrossRepository,url'], cwd))
+      // The base repo, as gh resolved it: the fetch must go to the remote pointing there.
+      const url = isObj(p) && typeof p.url === 'string' ? PR_URL.exec(p.url) : null
+      if (!isObj(p) || !url || p.number !== number || Number(url[3]) !== number || typeof p.title !== 'string' ||
+        typeof p.headRefName !== 'string' || typeof p.baseRefName !== 'string' || typeof p.isCrossRepository !== 'boolean') throw unreadable()
+      return { number, title: p.title, head: p.headRefName, base: p.baseRefName, fork: p.isCrossRepository, repo: { owner: url[1], name: url[2] } }
     },
 
     async view(cwd, number) {

@@ -57,6 +57,7 @@ const gateway = (): PrGateway => ({
   failedLog: async () => '',
   branchStates: async () => states,
   reviewQueue: async () => [],
+  prHead: async () => { throw new Error('x') },
   act: async (_cwd, _n, a) => {
     acts.push(a)
     if (remoteFails && a.type === 'deleteRemoteBranch') throw new Error('GitHub (gh) : Reference update failed (protected)')
