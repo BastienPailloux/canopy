@@ -1,4 +1,4 @@
-import { fenceFor } from '../fence'
+import { fenceFor } from '../../shared/fence'
 import type { Selection } from './Editors'
 
 /** The message "Demander à Claude" sends: the file, the selected lines if any, then the question. */

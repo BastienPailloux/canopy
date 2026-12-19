@@ -1,5 +1,5 @@
 import { CLAUDE_SIGNATURE, type PrCheck, type PrDetail, type PrThread } from '../../shared/pr'
-import { fenceFor } from '../fence'
+import { fenceFor } from '../../shared/fence'
 
 /** The prompts the PR tab's « Claude » actions send, each to a new session. */
 

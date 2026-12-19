@@ -1,4 +1,4 @@
-import { fenceFor } from '../fence'
+import { fenceFor } from '../../shared/fence'
 
 const MAX_LINES = 200
 
