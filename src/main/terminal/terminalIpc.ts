@@ -5,7 +5,7 @@ import type { AppStore } from '../appStore'
 import { mainWorktreeRoot } from '../git/worktrees'
 import { assertId } from '../sessions/validate'
 import { allocatePorts, isFree, type CanopyConfig } from './config'
-import { launchConfig, saveLaunchConfig } from './launchConfig'
+import { launchConfig, readLaunchSettings, saveLaunchConfig } from './launchConfig'
 import type { TerminalManager } from './TerminalManager'
 
 const STOP_WAIT_MS = 3000
@@ -142,7 +142,7 @@ export function registerTerminalIpc(store: AppStore, terminals: TerminalManager,
 
   ipcMain.handle('terminal:launchConfig', async (_e, cwd: unknown) => {
     assertPath(cwd)
-    return store.launchConfig(await mainWorktreeRoot(cwd))
+    return readLaunchSettings(store, cwd)
   })
 
   ipcMain.handle('terminal:setLaunchConfig', async (_e, cwd: unknown, config: unknown) => {

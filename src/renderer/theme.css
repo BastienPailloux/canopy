@@ -791,6 +791,8 @@ button:disabled {
   align-items: center;
   justify-content: center;
   background: rgba(0, 0, 0, 0.55);
+  /* Dialogs opened from the header inherit its window-drag area: their fields would move the window instead of taking clicks. */
+  -webkit-app-region: no-drag;
 }
 .dialog {
   width: 420px;
@@ -844,43 +846,138 @@ button:disabled {
   font-size: 12.5px;
 }
 
-.dialog .trusted-repos {
+/* Settings: a sidebar of pages, one page at a time, scrolling inside. */
+.dialog.settings {
+  width: 860px;
+  height: 560px;
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+}
+.dialog.settings { position: relative; }
+.settings-confirm {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+.settings-confirm [role='alertdialog'] {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--fg-2);
+  gap: 8px;
+  width: 340px;
+  padding: 18px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
 }
-
-.dialog .trusted-repo {
+.settings-confirm p { margin: 0; font-weight: 600; }
+.settings-confirm span { color: var(--fg-3); font-size: 12.5px; line-height: 1.5; }
+.settings-confirm .settings-actions { margin-top: 6px; }
+.settings-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
 }
-
-.dialog .trusted-repo .path {
+.dialog button.icon {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-3);
+}
+.dialog button.icon:hover { background: var(--selected); color: var(--fg); }
+.settings-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.settings-nav {
+  width: 210px;
+  flex-shrink: 0;
+  padding: 10px;
+  overflow-y: auto;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+}
+.settings-group { display: flex; flex-direction: column; gap: 2px; }
+.settings-group + .settings-group { margin-top: 14px; }
+.settings-group-label {
+  padding: 6px 10px;
   overflow: hidden;
+  color: var(--fg-3);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* The settings grow with the repo's sections: they scroll rather than leave the window. */
-.dialog.settings {
-  max-height: calc(100vh - 32px);
+.settings-repo {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--control);
+  color: var(--fg);
+  font-family: var(--mono);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.settings-nav button {
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--fg-2);
+  text-align: left;
+}
+.settings-nav button:hover { background: var(--control); color: var(--fg); }
+.settings-nav button[aria-current='page'] { background: var(--selected); color: var(--fg); }
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  padding: 22px 26px;
   overflow-y: auto;
 }
-
-.dialog .launch-settings {
+.settings-page { display: flex; flex-direction: column; gap: 14px; }
+.settings-page h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.settings-intro { margin: -8px 0 4px; color: var(--fg-3); font-size: 12.5px; line-height: 1.5; }
+.settings-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--fg-2);
+  padding: 4px 16px;
+  background: var(--control);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
-
-.dialog .launch-settings textarea {
-  padding: 6px 10px;
+.settings-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0 8px;
+  font-weight: 600;
+}
+.settings-row {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 16px;
+  align-items: start;
+  padding: 12px 0;
+}
+.settings-row + .settings-row, .settings-card-head + .settings-row { border-top: 1px solid var(--border); }
+.settings-label { padding-top: 7px; color: var(--fg-2); }
+.settings-label small { display: block; margin-top: 4px; color: var(--fg-3); font-size: 11px; line-height: 1.45; }
+.settings-row input.prefix { width: 140px; }
+.settings-row textarea {
+  padding: 7px 10px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
   background: var(--bg);
@@ -889,22 +986,63 @@ button:disabled {
   font-size: 12.5px;
   resize: vertical;
 }
-
+.settings-pill {
+  padding: 2px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--fg-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+.settings-pill.on { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent-fg); }
+.settings-banner { margin: 0; color: var(--fg-3); font-size: 12px; line-height: 1.5; }
+.settings-banner.from-file {
+  padding: 8px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-bg);
+  color: var(--accent-fg);
+}
+.settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.settings-actions .reset { margin-right: auto; }
+.settings-notice { margin-right: auto; color: var(--add); font-size: 12px; }
+.settings-actions .reset + .settings-notice, .settings-notice + .reset { margin-right: 0; }
+.settings-empty { margin: 0; padding: 12px 0; color: var(--fg-3); }
+.dialog .trusted-repo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+}
+.dialog .trusted-repo + .trusted-repo { border-top: 1px solid var(--border); }
+.dialog .trusted-repo .path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.linear-settings { align-items: flex-start; gap: 10px; padding: 14px 16px; }
+.launch-settings { display: flex; flex-direction: column; gap: 14px; }
+.launch-services { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .dialog .launch-service {
   display: grid;
   grid-template-columns: 1fr 2fr 1fr auto;
   gap: 6px;
+  width: 100%;
 }
-
-.dialog .launch-service input {
-  min-width: 0;
+.dialog .launch-service input { min-width: 0; }
+.dialog button.link {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--accent-fg);
 }
-
-.dialog .launch-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
+.dialog button.link:hover { text-decoration: underline; }
 
 .dialog .actions {
   display: flex;

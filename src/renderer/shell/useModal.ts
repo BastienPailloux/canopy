@@ -70,7 +70,8 @@ export function useModal(ref: RefObject<HTMLElement | null>, onEscape: () => voi
         e.preventDefault()
         escape.current()
       } else if (e.key === 'Tab') {
-        const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)]
+        // An inert part (behind a question the dialog asks) cannot take focus: Tab skips it.
+        const items = [...dialog.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.closest('[inert]'))
         const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
         const target = wrapTab(items, active, e.shiftKey)
         if (target) { e.preventDefault(); target.focus() } else if (items.length === 0) { e.preventDefault(); dialog.focus() }
