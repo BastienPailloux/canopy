@@ -2,7 +2,7 @@ import type { PrState } from '../../shared/pr'
 import { git } from '../git/exec'
 import { isReviewBranch, pullRef } from '../git/prWorktree'
 import { hasRef, listWorktrees } from '../git/worktrees'
-import type { CwdLock } from './mergedWatch'
+import { runExclusive, type CwdLock } from './mergedWatch'
 import { sameRepo, type ReviewDone, type ReviewMark, type ReviewQueuePr } from '../../shared/reviewQueue'
 
 export interface FinishedReviewsDeps {
@@ -87,12 +87,10 @@ export interface RemoveReviewDeps {
 export async function removeReviewWorktree(d: RemoveReviewDeps, path: string, force: boolean): Promise<void> {
   const mark = Object.hasOwn(d.marks(), path) ? d.marks()[path] : undefined
   if (!mark) throw new Error('Ce worktree n’a pas été ouvert pour une relecture : rien n’a été supprimé')
-  const ran = await d.lock.tryRun(path, async () => {
+  await runExclusive(d.lock, path, async () => {
     await d.remove(mark.root, path, force)
     // The worktree is gone either way: refs left behind are only clutter.
     if (mark.fork) await d.deleteBranch(mark.root, mark.branch).catch(() => false)
     await d.deletePullRef(mark.root, mark.number).catch(() => undefined)
-    return true
   })
-  if (ran === null) throw new Error('Un nettoyage de ce worktree est déjà en cours')
 }

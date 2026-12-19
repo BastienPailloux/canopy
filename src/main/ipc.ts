@@ -35,7 +35,7 @@ import { deletePullRef, deleteReviewBranch, finishedReviews, removeReviewWorktre
 import { listDepsRepos } from './deps/depsIpc'
 import { createAutoMergeWatch } from './github/autoMergeWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './github/cleanup'
-import { createCwdLock, createMergedWatch } from './github/mergedWatch'
+import { createCwdLock, createMergedWatch, runExclusive } from './github/mergedWatch'
 import { folderNeedsAttention, PrCache, type AttentionDeps } from './status'
 import { approveConfig, isConfigTrusted, repoTrust, requireTrustedRoot } from './repoTrust'
 import { findRepos, parseRepoBase, resolveOpenedFolder, scanWorkspace } from './workspace'
@@ -480,7 +480,8 @@ export function registerIpc(
   ipcMain.handle('worktree:remove', async (_e, repo: unknown, path: unknown, force: unknown) => {
     assertPath(repo)
     assertPath(path)
-    await removeAndForget(repo, path, force === true)
+    // Not while the merged-PR watch, the tab or a review cleanup is at it: one of the two would fail halfway.
+    await runExclusive(cleanupLock, path, () => removeAndForget(repo, path, force === true))
   })
 
   ipcMain.handle('pr:removeReviewWorktree', async (_e, path: unknown, force: unknown) => {
