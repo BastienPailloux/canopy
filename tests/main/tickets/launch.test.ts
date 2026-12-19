@@ -185,3 +185,30 @@ describe('launchTicket with blockers', () => {
     await expect(launchTicket(deps, repo.path, req())).resolves.toBeDefined()
   })
 })
+
+describe('launchTicket blocker check and blocker edits', () => {
+  it('a blockedBy change waits for the check in progress: it cannot slip in between the read and the check', async () => {
+    const a = await tickets.create(repo.path, { title: 'A', description: '', status: 'todo', priority: 'none', labels: [], subtasks: [], branch: 'feat/a' })
+    const b = await tickets.create(repo.path, { title: 'B', description: '', status: 'todo', priority: 'none', labels: [], subtasks: [] })
+    await tickets.patch(repo.path, ticket.id, { blockedBy: [a.id] })
+    let release!: () => void
+    let asked!: () => void
+    const askedP = new Promise<void>((r) => { asked = r })
+    deps.prs = {
+      branchStates: () => { asked(); return new Promise((r) => { release = () => r(new Map([['feat/a', 'open']])) }) },
+      find: async () => null
+    }
+    const launched = launchTicket(deps, repo.path, {
+      id: ticket.id, branch: 'feat/export-jsonld', target: { kind: 'new', base: 'main' }, setInProgress: false
+    })
+    await askedP
+    let patched = false
+    const patch = tickets.patch(repo.path, ticket.id, { blockedBy: [a.id, b.id] }).then(() => { patched = true })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(patched).toBe(false)
+    release()
+    await launched
+    await patch
+    expect((await tickets.get(repo.path, ticket.id)).blockedBy).toEqual([a.id, b.id])
+  })
+})

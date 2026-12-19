@@ -101,11 +101,13 @@ export async function startTicketBranch(deps: LaunchDeps, root: string, branch: 
  */
 export async function launchTicket(deps: TicketLaunchDeps, repo: string, req: LaunchRequest): Promise<{ worktree: string; ticket: Ticket }> {
   const root = await mainWorktreeRoot(repo)
-  const current = await deps.tickets.get(root, req.id)
-  if (!req.force) {
+  // Read and checked with the blockers held: an edit adding one cannot land between the read and the check.
+  await deps.tickets.holdingRelations(root, async () => {
+    const current = await deps.tickets.get(root, req.id)
+    if (req.force) return
     const active = (await ticketBlockers(deps.tickets, root, current, deps.prs)).filter((b) => b.state === 'active')
     if (active.length) throw blockedError(active)
-  }
+  })
   const worktree = await startTicketBranch(deps, root, req.branch, req.target)
 
   const changes: Partial<TicketFields> = { branch: req.branch, worktree, base: req.target.base }

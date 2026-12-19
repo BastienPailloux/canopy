@@ -136,7 +136,8 @@ function useBlockers(repo: string, ticket: Ticket | undefined): BlockersState {
   const entries = useTickets((s) => s.entries)
   const stamp = useMemo(() => blockersStamp(entries), [entries])
   const ids = ticket?.blockedBy ?? []
-  const key = ids.join(',')
+  // A result answers for these blockers in this state of the tickets: any change makes it stale until read again.
+  const key = ids.length ? `${ids.join(',')}\0${stamp}` : ''
   const [state, setState] = useState<{ key: string; info: BlockersInfo | null; error: string | null } | null>(null)
   useEffect(() => {
     if (!ticket || key === '') return
@@ -146,9 +147,9 @@ function useBlockers(repo: string, ticket: Ticket | undefined): BlockersState {
       (e: unknown) => { if (live) setState({ key, info: null, error: e instanceof Error ? e.message : String(e) }) }
     )
     return () => { live = false }
-  }, [repo, ticket?.id, key, stamp])
+  }, [repo, ticket?.id, key])
   if (!ticket || key === '') return NONE
-  // A result for other blockers is stale: checking again.
+  // Stale (other blockers, or a blocker changed since): checking again, launch held meanwhile.
   if (!state || state.key !== key) return { shown: true, checking: true, info: null, active: [], error: null }
   const active = state.info
     ? state.info.blockers.filter((b) => b.state === 'active')

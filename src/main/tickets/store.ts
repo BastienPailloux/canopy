@@ -242,7 +242,15 @@ export class TicketStore {
 
   /** Changes of blockers go one at a time per repo: two of them could otherwise close a loop together. */
   private relations<T>(repo: string, needed: boolean, fn: () => Promise<T>): Promise<T> {
-    return needed ? this.withRoot(repo, '#relations', fn) : fn()
+    return needed ? this.withRoot(repo, '#relations', () => fn()) : fn()
+  }
+
+  /**
+   * Runs `fn` while no blocker can change in the repo, for a decision that reads them (the launch check). `fn` must not
+   * change blockers itself: it would wait for its own lock.
+   */
+  holdingRelations<T>(repo: string, fn: () => Promise<T>): Promise<T> {
+    return this.relations(repo, true, fn)
   }
 
   create(repo: string, f: TicketFields): Promise<Ticket> {
