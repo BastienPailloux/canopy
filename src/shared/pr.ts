@@ -118,4 +118,6 @@ export interface PrWorktree {
   outcome: PrWorktreeOutcome
   /** A fork's PR: its branch cannot be pushed, there is nowhere ours to push it. */
   review: boolean
+  /** The worktree was created now, not one already on the branch (maybe my own work): only such a one is marked for review. */
+  newWorktree: boolean
 }

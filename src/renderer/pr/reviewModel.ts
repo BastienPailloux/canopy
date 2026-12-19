@@ -1,5 +1,5 @@
 import type { CheckOutcome, PrWorktreeOutcome } from '../../shared/pr'
-import type { ReviewQueue, ReviewQueueItem, ReviewReason } from '../../shared/reviewQueue'
+import type { ReviewDoneReason, ReviewQueue, ReviewQueueItem, ReviewReason } from '../../shared/reviewQueue'
 import type { Worktree } from '../../shared/types'
 
 /** All the repos, or only the one shown. */
@@ -99,3 +99,8 @@ export function updateNote(outcome: PrWorktreeOutcome): string | null {
   if (outcome === 'diverged') return 'Worktree non mis à jour : sa branche a divergé de la PR.'
   return null
 }
+
+const DONE: Record<ReviewDoneReason, string> = { merged: 'Mergée', closed: 'Fermée', reviewed: 'Plus à relire' }
+
+/** Why a review worktree is offered for cleanup. */
+export const doneText = (r: ReviewDoneReason): string => DONE[r]

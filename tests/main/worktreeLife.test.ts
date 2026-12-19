@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { OrphanTracker, removeAndStop, type LiveProcesses } from '../../src/main/worktreeLife'
+import { forgetWorktree, OrphanTracker, removeAndStop, type LiveProcesses } from '../../src/main/worktreeLife'
 import type { Workspace, WorkspaceEntry, Worktree } from '../../src/shared/types'
 
 const wt = (path: string): Worktree => ({ path, branch: path.slice(1), head: 'abc', isMain: false })
@@ -92,4 +92,30 @@ describe('OrphanTracker across a workspace', () => {
   test('nothing is known of a folder never scanned', () => {
     expect(new OrphanTracker().orphansUnder('/ws', running)).toEqual([])
   })
+})
+
+test('a removed worktree leaves nothing in the store: branch history, merges, ports, review mark', async () => {
+  const { mkdtemp, rm } = await import('node:fs/promises')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { AppStore } = await import('../../src/main/appStore')
+  const dir = await mkdtemp(join(tmpdir(), 'canopy-forget-'))
+  try {
+    const store = new AppStore(join(dir, 'state.json'))
+    store.recordBranch('/wt', 'feat/x')
+    store.setTabMerge('/wt', 87)
+    store.setAutoMerge('/wt', { number: 87, branch: 'feat/x', headOid: 'abc', cleanup: true })
+    store.setPorts('/wt', { web: 4100 })
+    store.setPorts('/other', { web: 4101 })
+    store.setReviewWorktree('/wt', { root: '/r', owner: 'acme', name: 'web', number: 87, title: 't', branch: 'feat/x', fork: false })
+    expect(forgetWorktree(store, '/wt')).toBe(true)
+    expect(forgetWorktree(store, '/never-reviewed')).toBe(false)
+    expect(store.branchHistory('/wt')).toEqual([])
+    expect(store.tabMerge('/wt')).toBeUndefined()
+    expect(store.autoMerges).toEqual({})
+    expect(store.ports).toEqual({ '/other': { web: 4101 } })
+    expect(store.reviewWorktrees()).toEqual({})
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

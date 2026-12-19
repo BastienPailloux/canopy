@@ -98,6 +98,7 @@ const api: CanopyApi = {
   prCleanup: (cwd, req) => ipcRenderer.invoke('pr:cleanup', cwd, req),
   prDeleteLocalBranch: (repo, branch) => ipcRenderer.invoke('pr:deleteLocalBranch', repo, branch),
   prOpenWorktree: (repo, number) => ipcRenderer.invoke('pr:openWorktree', repo, number),
+  prRemoveReviewWorktree: (path, force) => ipcRenderer.invoke('pr:removeReviewWorktree', path, force),
   prWatchAutoMerge: (cwd, entry) => ipcRenderer.invoke('pr:watchAutoMerge', cwd, entry),
   linearAckDepartures: (ids) => ipcRenderer.invoke('linear:ackDepartures', ids),
   linearIssue: (id) => ipcRenderer.invoke('linear:issue', id),

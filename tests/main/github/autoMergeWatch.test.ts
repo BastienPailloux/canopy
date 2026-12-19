@@ -16,6 +16,7 @@ let period: number | null
 let mergedOid: string
 
 const gateway = (): PrGateway => ({
+  prState: async () => state,
   find: async (_cwd, branch) => (branch === 'feat/x' ? { number: 87, state, title: 't', url: 'u' } : null),
   view: async (_cwd, n) => ({ number: n, state, head: 'feat/x', headOid: mergedOid } as PrDetail),
   options: async () => ({ labels: [], assignable: [], suggested: [] }),

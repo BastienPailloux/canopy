@@ -20,6 +20,8 @@ import type { Mockup, MockupChanges, MockupFields, MockupList, MockupViewBounds 
 export interface RemovalRisks {
   dirty: number
   unpushed: number
+  /** Files git ignores that the removal deletes, past what an install or a build brings back (`ignoredWork`). */
+  ignored: string[]
   /** Sessions alive in the worktree, idle ones included: removing it stops them. */
   sessions: number
   /** Terminals still running there. */
@@ -348,6 +350,8 @@ export interface CanopyApi {
    * pushed), or brings the one already on its branch up to date, local work never overwritten. Its base becomes the branch's.
    */
   prOpenWorktree(repo: string, number: number): Promise<PrWorktree>
+  /** Removes a worktree opened for a review (stopping what runs there) and the `pr/<n>-…` branch of a fork. `force`: it has changes. */
+  prRemoveReviewWorktree(path: string, force: boolean): Promise<void>
   /**
    * Follows an auto-merge enabled from the tab, or a merge GitHub queued (null: stops). Once merged, `pr:autoMerged`
    * `{ cwd, repo, req, cleanup }` comes each poll until the renderer stops it; `repo` is `cwd`'s main checkout.

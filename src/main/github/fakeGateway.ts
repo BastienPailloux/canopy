@@ -36,6 +36,11 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
   const fixture = JSON.parse(readFileSync(o.file, 'utf8')) as Fixture
   const pr = fixture.detail
   let queue = fixture.reviewQueue ?? []
+  /** States of the queue's other PRs of the fixture repo, set by `close` and `merge` on their number. */
+  const others = new Map<number, PrState>()
+  const isFixtureRepo = (r: { owner: string; name: string }): boolean => r.owner === pr.repo.owner && r.name === pr.repo.name
+  const stateOf = (n: number): PrState => (n === pr.number ? pr.state : others.get(n) ?? 'open')
+  const ended = (s: PrState): boolean => s === 'merged' || s === 'closed'
   const guard = (): void => {
     if (o.failFile && existsSync(o.failFile)) throw new Error('GitHub (gh) : hors ligne')
   }
@@ -87,11 +92,21 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
     async reviewQueue() {
       guard()
       if (fixture.reviewQueueUnavailable) throw new Error('GitHub (gh) : To get started with GitHub CLI, please run:  gh auth login')
-      return clone(queue)
+      // GitHub's search lists open PRs only.
+      return clone(queue.filter((q) => !(isFixtureRepo(q) && ended(stateOf(q.number)))))
+    },
+    async prState(_cwd, repo, number) {
+      guard()
+      return isFixtureRepo(repo) ? stateOf(number) : 'open'
     },
     async act(_cwd, number, a) {
       guard()
       if (o.logFile) appendFileSync(o.logFile, JSON.stringify({ number, action: a }) + '\n')
+      // Another queued PR: only its state is held.
+      if (number !== pr.number && (a.type === 'close' || a.type === 'merge')) {
+        others.set(number, a.type === 'close' ? 'closed' : 'merged')
+        return { ok: true }
+      }
       switch (a.type) {
         case 'comment':
           pr.timeline.push({ kind: 'comment', at: at(), comment: { id: `IC_new${++seq}`, databaseId: 9000 + seq, author: me(), body: a.body, createdAt: at() } })
