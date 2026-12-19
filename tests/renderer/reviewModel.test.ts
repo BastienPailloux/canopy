@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checksText, filterQueue, isTesting, localWorktree, needsWarning, outsiderWarning, reasonText, rowActions, screenState, testKey, testStatus, updateNote, NOT_OPEN_HINT, type TestState } from '../../src/renderer/pr/reviewModel'
+import { checksText, doneText, filterQueue, isTesting, localWorktree, needsWarning, outsiderWarning, reasonText, rowActions, screenState, testKey, testStatus, updateNote, NOT_OPEN_HINT, type TestState } from '../../src/renderer/pr/reviewModel'
 import type { ReviewQueue, ReviewQueueItem } from '../../src/shared/reviewQueue'
 import type { Worktree } from '../../src/shared/types'
 
@@ -139,5 +139,13 @@ describe('test progress', () => {
   it('keys a PR by repo and number, whatever the case', () => {
     expect(testKey(item())).toBe(testKey(item({ owner: 'Acme', name: 'Passports' })))
     expect(testKey(item())).not.toBe(testKey(item({ number: 88 })))
+  })
+})
+
+describe('doneText', () => {
+  it('says why the review is over', () => {
+    expect(doneText('merged')).toBe('Mergée')
+    expect(doneText('closed')).toBe('Fermée')
+    expect(doneText('reviewed')).toBe('Plus à relire')
   })
 })

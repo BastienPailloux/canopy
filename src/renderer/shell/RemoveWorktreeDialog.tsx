@@ -13,6 +13,11 @@ export function RemoveWorktreeDialog(props: {
   worktree: Worktree
   onRemoved: () => void
   onClose: () => void
+  title?: string
+  /** Replaces the plain removal; `force`: the worktree has changes the user agreed to lose. */
+  remove?: (force: boolean) => Promise<void>
+  /** The branch goes with the worktree: its commits are then lost too. */
+  losesBranch?: boolean
 }): React.JSX.Element {
   const { repo, worktree } = props
   const [risks, setRisks] = useState<RemovalRisks | null>(null)
@@ -28,14 +33,15 @@ export function RemoveWorktreeDialog(props: {
     return () => { live = false }
   }, [repo, worktree.path])
 
-  const warnings = risks ? removalWarnings(risks, worktree.branch, { buffers: draftCountIn(worktree.path), messages: worktreeDraftCount(worktree.path) }) : []
+  const warnings = risks ? removalWarnings(risks, props.losesBranch ? null : worktree.branch, { buffers: draftCountIn(worktree.path), messages: worktreeDraftCount(worktree.path) }) : []
 
   const confirm = async (): Promise<void> => {
     if (!risks || busy) return
     setBusy(true)
     setError(null)
     try {
-      await window.canopy.removeWorktree(repo, worktree.path, risks.dirty > 0)
+      const force = risks.dirty > 0
+      await (props.remove ? props.remove(force) : window.canopy.removeWorktree(repo, worktree.path, force))
       props.onRemoved()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -48,8 +54,8 @@ export function RemoveWorktreeDialog(props: {
 
   return (
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) props.onClose() }}>
-      <div ref={dialog} className="dialog" role="alertdialog" aria-modal="true" aria-label="Supprimer le worktree">
-        <h2>Supprimer ce worktree ?</h2>
+      <div ref={dialog} className="dialog" role="alertdialog" aria-modal="true" aria-label={props.title ?? 'Supprimer le worktree'}>
+        <h2>{props.title ? `${props.title} ?` : 'Supprimer ce worktree ?'}</h2>
         <span className="mono">{worktreeLabel(worktree)}</span>
         {risks === null && error === null && <span style={{ color: 'var(--fg-2)' }}>Vérification des risques…</span>}
         {warnings.length > 0 && (

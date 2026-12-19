@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cancelTest, connectReview, openReviewItem, refreshReview, reviewCount, testReviewItem, useReview, worktreeFor } from '../../src/renderer/pr/reviewStore'
+import { cancelTest, cleanReview, connectReview, openReviewItem, refreshReview, reviewCount, testReviewItem, useReview, worktreeFor } from '../../src/renderer/pr/reviewStore'
 import { testKey, type TestState } from '../../src/renderer/pr/reviewModel'
 import { runPrTest, useTerminals } from '../../src/renderer/terminal/terminalStore'
 import type { TerminalInfo } from '../../src/shared/api'
 import type { PrWorktree } from '../../src/shared/pr'
 import { useApp } from '../../src/renderer/store'
-import type { ReviewQueue, ReviewQueueItem } from '../../src/shared/reviewQueue'
+import type { ReviewDone, ReviewQueue, ReviewQueueItem } from '../../src/shared/reviewQueue'
 import type { Workspace, Worktree } from '../../src/shared/types'
 
 // Setup and services are terminalStore's: only whether, where and with what outcome they run matters here.
@@ -268,6 +268,31 @@ describe('reviewStore', () => {
     it('a PR of a repo not open in Canopy runs nothing', async () => {
       await testReviewItem(item({ repo: null }))
       expect(canopy.prOpenWorktree).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('relectures terminées', () => {
+    const done = (over: Partial<ReviewDone> = {}): ReviewDone => ({
+      root: '/r', owner: 'acme', name: 'passports', number: 87, title: 'feat: gtin', branch: 'feat/gtin', fork: false,
+      path: '/r/.worktrees/gtin', reason: 'merged', ...over,
+    })
+
+    it('removes the worktree through main, drops the line and lists the worktrees again', async () => {
+      canopy.prRemoveReviewWorktree = vi.fn(async () => undefined)
+      canopy.listWorktrees = vi.fn(async () => [wt('/r', 'main', true)])
+      canopy.scanWorkspace = vi.fn(async () => null)
+      useReview.setState({ queue: { ...queue([]), done: [done(), done({ number: 91, path: '/r/.worktrees/pr-91' })] } })
+      await cleanReview(done(), true)
+      expect(canopy.prRemoveReviewWorktree).toHaveBeenCalledWith('/r/.worktrees/gtin', true)
+      expect(useReview.getState().queue?.done.map((d) => d.number)).toEqual([91])
+      expect(canopy.listWorktrees).toHaveBeenCalledWith('/r')
+    })
+
+    it('a refused removal keeps the line and rejects for the dialog to say why', async () => {
+      canopy.prRemoveReviewWorktree = vi.fn(async () => { throw new Error('dirty') })
+      useReview.setState({ queue: { ...queue([]), done: [done()] } })
+      await expect(cleanReview(done(), false)).rejects.toThrow('dirty')
+      expect(useReview.getState().queue?.done).toHaveLength(1)
     })
   })
 })

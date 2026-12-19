@@ -1,7 +1,8 @@
 import { create } from 'zustand'
-import type { ReviewQueue, ReviewQueueItem } from '../../shared/reviewQueue'
+import type { ReviewDone, ReviewQueue, ReviewQueueItem } from '../../shared/reviewQueue'
 import { isUnder, type WorkspaceEntry, type Worktree } from '../../shared/types'
 import { selectRepoFlow } from '../shell/repoActions'
+import { forget } from '../shell/useWorktrees'
 import { useApp } from '../store'
 import { runPrTest, selectTerminal, setTerminalsOpen } from '../terminal/terminalStore'
 import { rescan } from '../tickets/launchFlow'
@@ -176,4 +177,15 @@ export async function testReviewItem(item: ReviewQueueItem, o: { confirmed?: boo
       if (useApp.getState().worktree === cwd) useApp.getState().setView('pr')
     }
   }
+}
+
+/**
+ * « Supprimer le worktree et arrêter ses services », confirmed in the removal dialog: main removes it with what runs
+ * there. Rejects with main's reason, the line staying, for the dialog to show.
+ */
+export async function cleanReview(done: ReviewDone, force: boolean): Promise<void> {
+  await window.canopy.prRemoveReviewWorktree(done.path, force)
+  forget(done.path)
+  useReview.setState((s) => (s.queue ? { queue: { ...s.queue, done: s.queue.done.filter((d) => d.path !== done.path) } } : {}))
+  await rescan(done.root)
 }
