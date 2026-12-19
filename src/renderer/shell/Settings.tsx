@@ -9,6 +9,7 @@ import { leaveNow, resolvePage, settingsGroups, type Leave, type SettingsPageId 
 import { SettingsPage } from './settings/SettingsPage'
 import { TicketsPage } from './settings/TicketsPage'
 import { TrustedReposPage } from './settings/TrustedReposPage'
+import { WorkflowsPage } from './settings/WorkflowsPage'
 
 /** Settings: a sidebar of the app's pages and the open repo's, one page shown at a time, each saved on its own. */
 export function Settings({ onClose }: { onClose: () => void }): React.JSX.Element {
@@ -60,6 +61,7 @@ export function Settings({ onClose }: { onClose: () => void }): React.JSX.Elemen
             {page === 'account' && <AccountPage onDirtyChange={setDirty} />}
             {page === 'linear' && <LinearPage />}
             {page === 'trusted' && <TrustedReposPage />}
+            {page === 'workflows' && <WorkflowsPage onDirtyChange={setDirty} />}
             {page === 'tickets' && repo && <TicketsPage key={repo} repo={repo} onDirtyChange={setDirty} onTemplates={() => setTemplates(true)} />}
             {page === 'launch' && repo && (
               <SettingsPage title="Tester la PR" intro="Ce que lance le bouton « Tester la PR » dans chaque worktree du dépôt : l’installation, puis les services, chacun sur son port.">
