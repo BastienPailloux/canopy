@@ -32,6 +32,11 @@ interface State {
   recentRepos: string[]
   /** Hashes of the project configs sessions may load, by main worktree root. */
   approvedConfigs: Record<string, string[]>
+  /**
+   * Hashes of `.canopy/config.json` alone the terminal may run, by main worktree root. Kept apart from `approvedConfigs`:
+   * approving a PR's commands to test it must not let sessions load the hooks and MCP servers it brings.
+   */
+  approvedLaunchConfigs: Record<string, string[]>
   ports: Record<string, Record<string, number>>
   /** Base branch picked for a repo, by main worktree root. */
   repoBases: Record<string, string>
@@ -70,7 +75,7 @@ const copyWorkflow = (w: Workflow): Workflow =>
 
 /** Validates each field on its own: a bad field resets to its default, the rest is kept. */
 function sanitize(raw: unknown): State {
-  const state: State = { recentRepos: [], approvedConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, tabMerges: {}, launchConfigs: {}, lastEntries: {}, worktreeGroups: {}, workflows: [], prefs: {} }
+  const state: State = { recentRepos: [], approvedConfigs: {}, approvedLaunchConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, tabMerges: {}, launchConfigs: {}, lastEntries: {}, worktreeGroups: {}, workflows: [], prefs: {} }
   // A file without the key (first launch) gets the defaults; an empty list is the user's choice and stays empty.
   // Not written now: the next save does. Until then each launch seeds the same, its id being fixed.
   state.workflows = isRecord(raw) && Array.isArray(raw.workflows) ? readWorkflows(raw.workflows) : DEFAULT_WORKFLOWS.map(copyWorkflow)
@@ -78,9 +83,11 @@ function sanitize(raw: unknown): State {
   if (Array.isArray(raw.recentRepos)) {
     state.recentRepos = [...new Set(raw.recentRepos.filter((r): r is string => typeof r === 'string'))].slice(0, MAX_RECENT)
   }
-  if (isRecord(raw.approvedConfigs)) {
-    for (const [root, hashes] of Object.entries(raw.approvedConfigs)) {
-      if (Array.isArray(hashes)) state.approvedConfigs[root] = [...new Set(hashes.filter((h): h is string => typeof h === 'string'))]
+  for (const key of ['approvedConfigs', 'approvedLaunchConfigs'] as const) {
+    const approved = raw[key]
+    if (!isRecord(approved)) continue
+    for (const [root, hashes] of Object.entries(approved)) {
+      if (Array.isArray(hashes)) state[key][root] = [...new Set(hashes.filter((h): h is string => typeof h === 'string'))]
     }
   }
   if (isRecord(raw.ports)) {
@@ -201,13 +208,27 @@ export class AppStore {
     this.save()
   }
 
-  /** Repos with at least one approved config. */
+  /** Only this list: a full approval also covers the terminal, but the caller checks it with its own hash. */
+  isLaunchApproved(root: string, hash: string): boolean {
+    return this.state.approvedLaunchConfigs[root]?.includes(hash) ?? false
+  }
+
+  approveLaunch(root: string, hash: string): void {
+    if (this.isLaunchApproved(root, hash)) return
+    this.state.approvedLaunchConfigs[root] = [...(this.state.approvedLaunchConfigs[root] ?? []), hash]
+    this.save()
+  }
+
+  /** Repos with at least one approved config, for sessions or the terminal. */
   get trustedRepos(): string[] {
-    return Object.keys(this.state.approvedConfigs).filter((root) => this.isRepoTrusted(root))
+    const { approvedConfigs, approvedLaunchConfigs } = this.state
+    const roots = new Set([...Object.keys(approvedConfigs), ...Object.keys(approvedLaunchConfigs)])
+    return [...roots].filter((root) => (approvedConfigs[root] ?? []).length > 0 || (approvedLaunchConfigs[root] ?? []).length > 0)
   }
 
   revokeRepo(root: string): void {
     delete this.state.approvedConfigs[root]
+    delete this.state.approvedLaunchConfigs[root]
     this.save()
   }
 

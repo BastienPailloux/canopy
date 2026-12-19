@@ -36,7 +36,7 @@ import { createAutoMergeWatch } from './github/autoMergeWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './github/cleanup'
 import { createCwdLock, createMergedWatch } from './github/mergedWatch'
 import { folderNeedsAttention, PrCache, type AttentionDeps } from './status'
-import { approveConfig, isConfigTrusted, repoTrust, requireTrustedRoot } from './repoTrust'
+import { approveConfig, approveLaunch, isConfigTrusted, launchTrust, repoTrust, requireTrustedRoot } from './repoTrust'
 import { findRepos, parseRepoBase, resolveOpenedFolder, scanWorkspace } from './workspace'
 import type { SessionManager } from './sessions/SessionManager'
 import { notesToShow } from './update/whatsNew'
@@ -392,6 +392,17 @@ export function registerIpc(
     assertPath(cwd)
     assertId(configHash)
     return approveConfig(store, cwd, configHash)
+  })
+
+  ipcMain.handle('repo:launchTrust', (_e, cwd: unknown) => {
+    assertPath(cwd)
+    return launchTrust(store, cwd)
+  })
+
+  ipcMain.handle('repo:trustLaunch', (_e, cwd: unknown, configHash: unknown) => {
+    assertPath(cwd)
+    assertId(configHash)
+    return approveLaunch(store, cwd, configHash)
   })
 
   ipcMain.handle('shell:openExternal', (_e, url: unknown) => openExternalUrl(url, (u) => shell.openExternal(u)))

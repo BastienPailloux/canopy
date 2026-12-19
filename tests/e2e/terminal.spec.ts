@@ -119,7 +119,7 @@ test('a service gets its portEnv, and its port shows on the worktree row', async
   }, featPath), { timeout: 60_000 }).toContain('got-4100')
 })
 
-test('« Tester la PR » asks to trust the commands, runs setup then the services on reserved ports, and sends logs to Claude', async () => {
+test('« Tester la PR » asks to trust the commands alone, runs setup then the services on reserved ports, and sends logs to Claude', async () => {
   await mkdir(join(featPath, '.canopy'))
   await writeFile(join(featPath, '.canopy', 'config.json'), JSON.stringify({
     setup: ['echo setup-done'],
@@ -132,7 +132,7 @@ test('« Tester la PR » asks to trust the commands, runs setup then the service
   const dialog = page.getByRole('alertdialog')
   await expect(dialog.getByTestId('trust-setup')).toContainText('echo setup-done')
   await expect(dialog.getByTestId('trust-services')).toContainText('web: echo web-on-$PORT; sleep 60')
-  await dialog.getByRole('button', { name: 'Faire confiance' }).click()
+  await dialog.getByRole('button', { name: 'Lancer' }).click()
 
   const link = panel().getByTestId('terminal-link')
   await expect(link).toHaveText(/localhost:41\d\d/, { timeout: 20_000 })
@@ -145,6 +145,8 @@ test('« Tester la PR » asks to trust the commands, runs setup then the service
 
   await tab('web').click()
   await panel().getByRole('button', { name: 'Envoyer les logs à Claude' }).click()
+  // Approving the commands covered only the terminal: the session asks for its own approval.
+  await page.getByRole('alertdialog', { name: /Faire confiance/ }).getByRole('button', { name: 'Faire confiance' }).click()
   await expect(page.getByTestId('user-message').last()).toContainText(`web-on-${port}`)
   await expect(page.getByTestId('user-message').last()).toContainText('```')
 

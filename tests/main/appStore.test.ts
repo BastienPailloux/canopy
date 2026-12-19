@@ -235,6 +235,37 @@ it('revoking a repo forgets its approvals, and survives a restart', () => {
   expect(new AppStore(file).trustedRepos).toEqual(['/other'])
 })
 
+it('approves a launch config apart: it never makes the repo trusted for sessions', async () => {
+  const store = new AppStore(file)
+  store.approveLaunch('/repo', 'l1')
+  store.approveLaunch('/repo', 'l1')
+  expect(store.isLaunchApproved('/repo', 'l1')).toBe(true)
+  expect(store.isLaunchApproved('/repo', 'l2')).toBe(false)
+  expect(store.isConfigApproved('/repo', 'l1')).toBe(false)
+  expect(store.isRepoTrusted('/repo')).toBe(false)
+  expect(JSON.parse(readFileSync(file, 'utf8')).approvedLaunchConfigs).toEqual({ '/repo': ['l1'] })
+  expect(new AppStore(file).isLaunchApproved('/repo', 'l1')).toBe(true)
+  // A full approval does not count as a launch one here: the caller checks both.
+  store.approveConfig('/repo', 'h1')
+  expect(store.isLaunchApproved('/repo', 'h1')).toBe(false)
+  await writeFile(file, JSON.stringify({ approvedLaunchConfigs: { '/r/ok': ['l', 2, 'l'], '/r/bad': 'l' } }))
+  const read = new AppStore(file)
+  expect(read.isLaunchApproved('/r/ok', 'l')).toBe(true)
+  expect(read.trustedRepos).toEqual(['/r/ok'])
+})
+
+it('lists a repo with only a launch approval, and revoking it forgets both kinds', () => {
+  const store = new AppStore(file)
+  store.approveLaunch('/launch', 'l1')
+  store.approveConfig('/both', 'h1')
+  store.approveLaunch('/both', 'l2')
+  expect(store.trustedRepos).toEqual(['/both', '/launch'])
+  store.revokeRepo('/both')
+  store.revokeRepo('/launch')
+  expect(store.isLaunchApproved('/both', 'l2')).toBe(false)
+  expect(new AppStore(file).trustedRepos).toEqual([])
+})
+
 it('remembers repo bases, forgets one with null, ignores corrupt values', async () => {
   const a = new AppStore(file)
   a.setRepoBase('/r/one', 'origin/develop')

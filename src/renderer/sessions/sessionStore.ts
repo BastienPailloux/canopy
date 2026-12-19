@@ -1,6 +1,6 @@
 import type { ModelInfo, PermissionMode, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
 import { create } from 'zustand'
-import type { RepoTrust, SessionEvents } from '../../shared/api'
+import type { LaunchTrust, RepoTrust, SessionEvents } from '../../shared/api'
 import type { CaptureKind, CaptureResult } from '../../shared/capture'
 import type { Recording } from '../../shared/recording'
 import { isRepoNotTrusted } from '../../shared/errors'
@@ -33,10 +33,9 @@ export interface SessionTab {
   models: ModelInfo[]
 }
 
-interface TrustPrompt {
-  trust: RepoTrust
-  answer: (accepted: boolean) => void
-}
+/** `launch`: only the terminal's commands are asked about, and approving them leaves sessions to ask for theirs. */
+type TrustQuestion = { kind: 'session'; trust: RepoTrust } | { kind: 'launch'; trust: LaunchTrust }
+type TrustPrompt = TrustQuestion & { answer: (accepted: boolean) => void }
 
 interface SessionsState {
   tabs: Record<string, SessionTab>
@@ -252,9 +251,35 @@ function refreshModels(tab: Pick<SessionTab, 'id' | 'localId'>): void {
 export async function confirmTrust(cwd: string): Promise<boolean> {
   const trust = await window.canopy.repoTrust(cwd)
   if (trust.trusted) return true
-  const accepted = await new Promise<boolean>((answer) => { useSessions.setState({ trustPrompt: { trust, answer } }) })
-  useSessions.setState({ trustPrompt: null })
+  const accepted = await askTrust({ kind: 'session', trust })
   if (accepted) await window.canopy.trustRepo(cwd, trust.configHash)
+  return accepted
+}
+
+/**
+ * Shows `prompt` in the one dialog there is. One already shown is refused first: replaced, its answer would never come,
+ * and whatever waits on it (a « Tester » step, a send) would hang.
+ */
+function askTrust(prompt: TrustQuestion): Promise<boolean> {
+  useSessions.getState().trustPrompt?.answer(false)
+  return new Promise<boolean>((resolve) => {
+    const shown: TrustPrompt = {
+      ...prompt,
+      answer: (accepted) => {
+        if (useSessions.getState().trustPrompt === shown) useSessions.setState({ trustPrompt: null })
+        resolve(accepted)
+      }
+    }
+    useSessions.setState({ trustPrompt: shown })
+  })
+}
+
+/** Like `confirmTrust`, for the terminal: asks about `.canopy/config.json` alone, and approves only that. */
+export async function confirmLaunchTrust(cwd: string): Promise<boolean> {
+  const trust = await window.canopy.launchTrust(cwd)
+  if (trust.trusted) return true
+  const accepted = await askTrust({ kind: 'launch', trust })
+  if (accepted) await window.canopy.trustLaunch(cwd, trust.configHash)
   return accepted
 }
 

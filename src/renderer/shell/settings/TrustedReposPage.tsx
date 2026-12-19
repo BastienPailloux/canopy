@@ -18,14 +18,14 @@ export function TrustedReposPage(): React.JSX.Element {
     try {
       await window.canopy.revokeRepo(root)
       setTrusted(await window.canopy.trustedRepos())
-      setNotice('Confiance retirée : la prochaine session redemandera.')
+      setNotice('Confiance retirée : la prochaine session ou commande du terminal redemandera.')
     } catch (e) {
       setError(errorText(e))
     }
   }
 
   return (
-    <SettingsPage title="Dépôts approuvés" intro="Dépôts dont tu as approuvé les commandes de .canopy/config.json. Révoquer fait redemander à la prochaine session.">
+    <SettingsPage title="Dépôts approuvés" intro="Dépôts dont tu as approuvé la configuration pour les sessions Claude, ou seulement les commandes de .canopy/config.json pour le terminal. Révoquer retire les deux et fait redemander.">
       <div className="settings-card">
         {trusted !== null && trusted.length === 0 && <p className="settings-empty">Aucun dépôt approuvé.</p>}
         {trusted?.map((root) => (
