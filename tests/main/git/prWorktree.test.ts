@@ -83,6 +83,7 @@ describe('openPrWorktree', () => {
     expect(await git(r.worktree.path, ['rev-parse', 'HEAD'])).toBe(sha)
     expect(await git(r.worktree.path, ['rev-parse', '--abbrev-ref', '@{upstream}'])).toBe('origin/feat/gtin')
     expect(r.review).toBe(false)
+    expect(r.newWorktree).toBe(true)
   })
 
   it('opens a fork PR on a pr/<n>-<slug> branch that cannot be pushed', async () => {
@@ -105,7 +106,10 @@ describe('openPrWorktree', () => {
     const { repo } = await setup()
     await sameRepoPr(repo, 1, 'feat/gtin')
     const first = await openPrWorktree(repo.path, pr({ number: 1, head: 'feat/gtin' }))
-    expect((await openPrWorktree(repo.path, pr({ number: 1, head: 'feat/gtin' }))).outcome).toBe('current')
+    expect(first.newWorktree).toBe(true)
+    const reopened = await openPrWorktree(repo.path, pr({ number: 1, head: 'feat/gtin' }))
+    expect(reopened.outcome).toBe('current')
+    expect(reopened.newWorktree).toBe(false)
 
     const other = join(dirname(repo.path), 'other')
     await git(dirname(repo.path), ['clone', '-q', '-b', 'feat/gtin', join(dirname(repo.path), 'remote.git'), other])

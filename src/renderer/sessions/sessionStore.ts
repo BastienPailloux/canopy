@@ -6,6 +6,7 @@ import type { Recording } from '../../shared/recording'
 import { isRepoNotTrusted } from '../../shared/errors'
 import { type Draft, isDraftEmpty, type StashedTab } from '../../shared/update'
 import type { PermissionDecision, PermissionRequest, SessionState, SessionSummary, UserContent, UserDocument } from '../../shared/types'
+import { SESSION_MODES } from '../../shared/sessionOptions'
 import { useApp } from '../store'
 import { preferredMode, rememberMode } from './modePreference'
 import { addNotice, addUser, dropLast, emptyTranscript, reduceTranscript, settle, type Transcript, type UserImage } from './transcript'
@@ -113,7 +114,8 @@ export const selectTab = (cwd: string, id: string): void => {
   useSessions.setState((s) => ({ active: { ...s.active, [cwd]: id } }))
 }
 
-export const newTab = (cwd: string): string => addTab(cwd, {})
+/** `fields`: what a workflow sets on its new session (its mode). */
+export const newTab = (cwd: string, fields: Pick<Partial<SessionTab>, 'mode'> = {}): string => addTab(cwd, fields)
 
 /** A worktree always has a tab to type in. */
 export function ensureTab(cwd: string): void {
@@ -287,6 +289,19 @@ export async function confirmLaunchTrust(cwd: string): Promise<boolean> {
 const warming = new Map<string, Promise<void>>()
 /** Tabs whose draft is being sent. */
 const submitting = new Set<string>()
+/**
+ * What is being sent per tab, one after the other: two sends racing in a tab with no process would each start one,
+ * and the first would never be stopped.
+ */
+const sending = new Map<string, Promise<void>>()
+
+function inTurn(id: string, job: () => Promise<void>): Promise<void> {
+  const run = (sending.get(id) ?? Promise.resolve()).then(job)
+  const settled = run.catch(() => undefined)
+  sending.set(id, settled)
+  void settled.then(() => { if (sending.get(id) === settled) sending.delete(id) })
+  return run
+}
 
 /** A new session that never got a reply has nothing on disk to resume. */
 function isResumable(tab: SessionTab): boolean {
@@ -355,7 +370,7 @@ async function startProcess(tab: SessionTab, content: UserContent): Promise<bool
  */
 export function warmUp(id: string): void {
   const tab = tabOf(id)
-  if (!tab || tab.localId || tab.resumable || warming.has(id) || submitting.has(id)) return
+  if (!tab || tab.localId || tab.resumable || warming.has(id) || submitting.has(id) || sending.has(id)) return
   const run = (async (): Promise<void> => {
     try {
       if ((await confirmTrust(tab.cwd)) && tabOf(id)) await startProcess(tab, { text: '' })
@@ -398,8 +413,10 @@ export async function submit(id: string): Promise<void> {
   if (submitting.has(id)) return
   submitting.add(id)
   try {
-    await warming.get(id)
-    await send(id)
+    await inTurn(id, async () => {
+      await warming.get(id)
+      await send(id)
+    })
   } finally {
     submitting.delete(id)
   }
@@ -411,35 +428,84 @@ async function send(id: string): Promise<void> {
   const { text, images, recordings = [], documents = [] } = tab.draft
   if (isDraftEmpty(tab.draft, true)) return
   const content: UserContent = { text: text.trim(), ...(images.length ? { images } : {}), ...(recordings.length ? { recordings } : {}), ...(documents.length ? { documents } : {}) }
+  await post(id, content, { draft: tab.draft })
+}
 
+/**
+ * Shows `content` in the conversation and delivers it. `draft`: what the composer sent, taken out of it and given back if
+ * nothing could be sent. `workflow`: the name the bubble shows instead of the prompt.
+ */
+async function post(id: string, content: UserContent, o: { draft?: Draft; workflow?: string; mode?: PermissionMode }): Promise<void> {
+  const { draft, mode } = o
   try {
-    if (!tab.localId && !(await confirmTrust(tab.cwd))) return
+    const current = tabOf(id)
+    if (!current || (!current.localId && !(await confirmTrust(current.cwd)))) return
   } catch (e) {
     patchTab(id, { error: startError(e) })
     return
   }
+  // Only once trusted: a refusal leaves the tab as it was. A new process starts in the tab's mode.
+  if (mode && tabOf(id)?.mode !== mode) {
+    const localId = tabOf(id)?.localId
+    try {
+      if (localId) await window.canopy.setSessionMode(localId, mode)
+    } catch (e) {
+      // The session kept its mode: the prompt was written for the other one.
+      patchTab(id, { error: `Workflow « ${o.workflow ?? ''} » non lancé : ${errorText(e)}` })
+      return
+    }
+    patchTab(id, { mode })
+  }
+  const tab = tabOf(id)
+  if (!tab) return
 
-  const transcript = addUser(tabOf(id)?.transcript ?? tab.transcript, content)
+  const transcript = addUser(tabOf(id)?.transcript ?? tab.transcript, content, o.workflow)
   const sent = transcript.items.at(-1)
   if (useSessions.getState().captureError?.tabId === id) useSessions.setState({ captureError: null })
   patchTab(id, (t) => ({
     transcript,
-    draft: withoutSent(t.draft, tab.draft),
+    ...(draft ? { draft: withoutSent(t.draft, draft) } : {}),
     state: 'running',
     error: undefined,
-    title: t.title === NEW_SESSION_TITLE ? shortTitle(content) : t.title
+    title: t.title === NEW_SESSION_TITLE ? (o.workflow ?? shortTitle(content)) : t.title
   }))
   // Nothing was sent: the message goes back to the composer, unless a new one was typed meanwhile.
   const takeBack = (fields: Partial<SessionTab>): void => patchTab(id, (t) => ({
     ...fields,
     transcript: dropLast(t.transcript, sent),
-    draft: withSentBack(t.draft, tab.draft)
+    ...(draft ? { draft: withSentBack(t.draft, draft) } : {})
   }))
   try {
     if (!(await deliver(tab, content))) takeBack({ state: tab.state, title: tab.title })
   } catch (e) {
     takeBack({ state: 'error', error: startError(e) })
   }
+}
+
+/**
+ * Sends a workflow's rendered prompt in tab `id`, without touching its draft. A session at work gets it after its turn,
+ * as any message sent meanwhile. `mode`: the workflow's, set on this tab only: it is not the user's pick.
+ */
+export function sendWorkflow(id: string, text: string, o: { name: string; mode?: PermissionMode }): Promise<void> {
+  return inTurn(id, async () => {
+    await warming.get(id)
+    const tab = tabOf(id)
+    if (!tab) return
+    const { mode } = o
+    // The mode would apply to the turn at work too, not only to the prompt queued behind it.
+    if (mode && tab.mode !== mode && (tab.state === 'running' || tab.state === 'waiting')) {
+      const label = SESSION_MODES.find((m) => m.value === mode)?.label ?? mode
+      patchTab(id, { error: `Le workflow « ${o.name} » passe la session en « ${label} » : relance-le à la fin du tour.` })
+      return
+    }
+    await post(id, { text }, { workflow: o.name, mode })
+  })
+}
+
+/** Shows `message` above the composer of `cwd`'s selected tab, made if need be. */
+export function showComposerError(cwd: string, message: string): void {
+  ensureTab(cwd)
+  patchTab(useSessions.getState().active[cwd], { error: message })
 }
 
 /** False if the user refused the repo's config. */

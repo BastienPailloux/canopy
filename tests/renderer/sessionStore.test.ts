@@ -4,7 +4,7 @@ import type { CanopyApi } from '../../src/shared/api'
 import type { SessionSummary } from '../../src/shared/types'
 import { useApp } from '../../src/renderer/store'
 import {
-  answerPermission, askClaude, confirmLaunchTrust, confirmTrust, attachCapture, captureErrorOf, connectSessions, askClaudeInNewTab, closeActiveTabIfSafe, closeTab, composerDraftCount, ensureTab, modeFrom, interrupt, newTab, setMode, openSession, requestComposerFocus, setDraftDocuments, setDraftRecordings, setDraftText, submit, syncWorktree, useSessions, warmUp, type SessionTab
+  answerPermission, askClaude, confirmLaunchTrust, confirmTrust, attachCapture, captureErrorOf, connectSessions, askClaudeInNewTab, closeActiveTabIfSafe, closeTab, composerDraftCount, ensureTab, modeFrom, interrupt, newTab, setMode, openSession, requestComposerFocus, sendWorkflow, setDraftDocuments, setDraftRecordings, setDraftText, submit, syncWorktree, useSessions, warmUp, type SessionTab
 } from '../../src/renderer/sessions/sessionStore'
 
 const CWD = '/repo'
@@ -15,7 +15,7 @@ const HISTORY = [
 ] as unknown as SessionMessage[]
 
 type Method = 'repoTrust' | 'trustRepo' | 'launchTrust' | 'trustLaunch' | 'startSession' | 'stopSession' | 'sendToSession' | 'interruptSession' | 'resolvePermission'
-  | 'listSessions' | 'sessionHistory' | 'sessionCommands' | 'sessionModels'
+  | 'listSessions' | 'sessionHistory' | 'sessionCommands' | 'sessionModels' | 'setSessionMode'
 let api: Record<Method, ReturnType<typeof vi.fn>>
 
 const TRUSTED = { trusted: true, configHash: 'h', hooks: [], mcpServers: [], allowRules: [], apiKeyHelper: [], statusLine: [], env: [], settingsKeys: [], unknownFiles: [] }
@@ -44,7 +44,8 @@ beforeEach(() => {
     listSessions: vi.fn(async () => []),
     sessionHistory: vi.fn(async () => HISTORY),
     sessionCommands: vi.fn(async () => []),
-    sessionModels: vi.fn(async () => [])
+    sessionModels: vi.fn(async () => []),
+    setSessionMode: vi.fn(async () => undefined)
   }
   vi.stubGlobal('window', { canopy: api as unknown as CanopyApi })
 })
@@ -254,6 +255,117 @@ describe('submit', () => {
     setDraftText(id, 'une fois')
     await Promise.all([submit(id), submit(id)])
     expect(api.startSession).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('sendWorkflow', () => {
+  const running = (): string => {
+    ensureTab(CWD)
+    const id = activeTab().id
+    useSessions.setState((s) => ({ tabs: { ...s.tabs, [id]: { ...s.tabs[id], localId: 'local-1', state: 'running' } } }))
+    return id
+  }
+
+  it('queues the prompt in a session at work, without touching its draft nor interrupting it', async () => {
+    const id = running()
+    setDraftText(id, 'en cours')
+    await sendWorkflow(id, 'Finalise CAN-1', { name: 'Finaliser le ticket' })
+    expect(api.sendToSession).toHaveBeenCalledWith('local-1', { text: 'Finalise CAN-1' })
+    expect(api.interruptSession).not.toHaveBeenCalled()
+    expect(api.startSession).not.toHaveBeenCalled()
+    const tab = useSessions.getState().tabs[id]
+    expect(tab.draft.text).toBe('en cours')
+    expect(tab.transcript.items.at(-1)).toMatchObject({ kind: 'user', text: 'Finalise CAN-1', workflow: 'Finaliser le ticket' })
+  })
+
+  it('starts the session of a new tab in the mode it was made with, leaving the user\'s pick alone', async () => {
+    const id = newTab(CWD, { mode: 'plan' })
+    await sendWorkflow(id, 'Planifie', { name: 'Plan' })
+    expect(api.startSession.mock.calls[0]).toEqual([CWD, expect.objectContaining({ content: { text: 'Planifie' }, mode: 'plan' })])
+    expect(storage.size).toBe(0)
+  })
+
+  it('switches the mode of the idle session it goes to, for this tab only', async () => {
+    const id = running()
+    useSessions.setState((s) => ({ tabs: { ...s.tabs, [id]: { ...s.tabs[id], state: 'idle' } } }))
+    await sendWorkflow(id, 'Accepte', { name: 'A', mode: 'acceptEdits' })
+    expect(api.setSessionMode).toHaveBeenCalledWith('local-1', 'acceptEdits')
+    expect(useSessions.getState().tabs[id].mode).toBe('acceptEdits')
+    expect(storage.size).toBe(0)
+  })
+
+  it('starts one process for two launches at once in a tab without one, the second sent to it', async () => {
+    ensureTab(CWD)
+    const { id } = activeTab()
+    await Promise.all([sendWorkflow(id, 'Un', { name: 'A' }), sendWorkflow(id, 'Deux', { name: 'B' })])
+    expect(api.startSession).toHaveBeenCalledTimes(1)
+    expect(api.sendToSession).toHaveBeenCalledWith('local-1', { text: 'Deux' })
+  })
+
+  it('a message sent while a launch starts the process waits for it instead of starting another', async () => {
+    ensureTab(CWD)
+    const { id } = activeTab()
+    setDraftText(id, 'à la main')
+    await Promise.all([sendWorkflow(id, 'Workflow', { name: 'A' }), submit(id)])
+    expect(api.startSession).toHaveBeenCalledTimes(1)
+    expect(api.sendToSession).toHaveBeenCalledWith('local-1', { text: 'à la main' })
+  })
+
+  it('never warms up a process behind a launch in flight', async () => {
+    ensureTab(CWD)
+    const { id } = activeTab()
+    const launching = sendWorkflow(id, 'Workflow', { name: 'A' })
+    warmUp(id)
+    await launching
+    await vi.waitFor(() => expect(useSessions.getState().tabs[id].localId).toBe('local-1'))
+    expect(api.startSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses to change the mode of a session at work: its turn would change under it', async () => {
+    const id = running()
+    await sendWorkflow(id, 'Planifie', { name: 'Plan', mode: 'plan' })
+    expect(api.setSessionMode).not.toHaveBeenCalled()
+    expect(api.sendToSession).not.toHaveBeenCalled()
+    const tab = useSessions.getState().tabs[id]
+    expect(tab.mode).not.toBe('plan')
+    expect(tab.error).toBe('Le workflow « Plan » passe la session en « Mode : plan » : relance-le à la fin du tour.')
+  })
+
+  it('sends nothing and keeps the mode when the session refuses the change', async () => {
+    const id = running()
+    useSessions.setState((s) => ({ tabs: { ...s.tabs, [id]: { ...s.tabs[id], state: 'idle' } } }))
+    const before = useSessions.getState().tabs[id].mode
+    api.setSessionMode.mockRejectedValueOnce(new Error('mode refusé'))
+    await sendWorkflow(id, 'Accepte', { name: 'A', mode: 'acceptEdits' })
+    const tab = useSessions.getState().tabs[id]
+    expect(api.sendToSession).not.toHaveBeenCalled()
+    expect(tab.mode).toBe(before)
+    expect(tab.transcript.items).toEqual([])
+    expect(tab.error).toBe('Workflow « A » non lancé : mode refusé')
+  })
+
+  it('keeps the mode when the repo is not trusted: nothing was sent', async () => {
+    ensureTab(CWD)
+    const { id } = activeTab()
+    const before = activeTab().mode
+    api.repoTrust.mockResolvedValueOnce({ ...TRUSTED, trusted: false })
+    const sending = sendWorkflow(id, 'Accepte', { name: 'A', mode: 'acceptEdits' })
+    await vi.waitFor(() => expect(useSessions.getState().trustPrompt).not.toBeNull())
+    useSessions.getState().trustPrompt!.answer(false)
+    await sending
+    expect(useSessions.getState().tabs[id].mode).toBe(before)
+    expect(api.startSession).not.toHaveBeenCalled()
+  })
+
+  it('takes the bubble back and says why when nothing could be sent', async () => {
+    api.startSession.mockRejectedValueOnce(new Error('panne'))
+    ensureTab(CWD)
+    const { id } = activeTab()
+    await sendWorkflow(id, 'Relis', { name: 'Relire' })
+    const tab = useSessions.getState().tabs[id]
+    expect(tab.transcript.items).toEqual([])
+    expect(tab.error).toBe('panne')
+    expect(tab.draft.text).toBe('')
   })
 })
 

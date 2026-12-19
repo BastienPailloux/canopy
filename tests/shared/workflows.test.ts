@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_WORKFLOWS, MAX_WORKFLOWS, MAX_WORKFLOW_NAME, missingCommands, parseWorkflow, promptCommands, promptVariables, readWorkflows, renderWorkflow,
+  DEFAULT_WORKFLOWS, MAX_WORKFLOWS, MAX_WORKFLOW_NAME, missingCommands, parseWorkflow, promptCommands, promptVariables, readWorkflows, renderWorkflow, launchText, workflowsFor,
   type Workflow, type WorkflowContext
 } from '../../src/shared/workflows'
 
@@ -196,5 +196,64 @@ describe('renderWorkflow', () => {
 
   it('fails on an unknown variable', () => {
     expect(renderWorkflow('{nope}', ctx())).toEqual({ ok: false, error: 'Variable inconnue : {nope}' })
+  })
+})
+
+describe('workflowsFor', () => {
+  const w = (id: string, scope: Workflow['scope']): Workflow => ({ id, name: id, prompt: 'p', target: 'current', mode: 'session', scope })
+  const list = [w('all', { kind: 'all' }), w('mine', { kind: 'repos', roots: ['/r'] }), w('other', { kind: 'repos', roots: ['/o'] })]
+
+  it('keeps those of every repo and those naming the repo, in order', () => {
+    expect(workflowsFor(list, '/r').map((x) => x.id)).toEqual(['all', 'mine'])
+    expect(workflowsFor(list, '/o').map((x) => x.id)).toEqual(['all', 'other'])
+  })
+
+  it('offers only the ones of every repo when no repo is open', () => {
+    expect(workflowsFor(list, null).map((x) => x.id)).toEqual(['all'])
+  })
+})
+
+describe('launchText', () => {
+  const ctx = { branch: 'feat/x', base: 'develop', ticket: null, pr: null }
+
+  it('is the rendered prompt when it says nothing of merging', () => {
+    expect(launchText('Relis {branch}', ctx)).toEqual({ ok: true, text: 'Relis feat/x' })
+  })
+
+  it('ends a prompt that merges with the expected target and the master ban', () => {
+    const r = launchText('Puis merge la PR.', ctx)
+    expect(r.ok && r.text.startsWith('Puis merge la PR.\n\n')).toBe(true)
+    expect(r.ok && r.text.split('\n').at(-1)).toBe('Garde-fou de Canopy : la PR se merge uniquement vers develop. Ne merge jamais vers master et ne pousse jamais sur master.')
+  })
+
+  it('catches any casing and the French word, after the data blocks', () => {
+    const withTicket = { ...ctx, ticket: { key: 'CAN-1', title: 'Titre' } }
+    for (const prompt of ['MERGE {ticket}', 'Mergée ?', 'fusionne {ticket}']) {
+      const r = launchText(prompt, withTicket)
+      expect(r.ok && r.text.endsWith('ne pousse jamais sur master.')).toBe(true)
+    }
+  })
+
+  it('a word that only holds « merge » (emerge, submerge) adds nothing', () => {
+    for (const prompt of ['Fais emerge le design', 'submerged', 'Une idée émerge']) {
+      const r = launchText(prompt, ctx)
+      expect(r.ok && r.text.includes('Garde-fou')).toBe(false)
+    }
+  })
+
+  it('a word met only in the ticket title adds nothing: the data is not the prompt', () => {
+    const r = launchText('Fais {ticket}', { ...ctx, ticket: { key: 'CAN-1', title: 'merge everything' } })
+    expect(r.ok && r.text.includes('Garde-fou')).toBe(false)
+  })
+
+  it('still bans master when the base is unknown, and when the base is master leaves the PR open', () => {
+    const unknown = launchText('merge', { ...ctx, base: null })
+    expect(unknown.ok && unknown.text.split('\n').at(-1)).toBe('Garde-fou de Canopy : ne merge jamais vers master et ne pousse jamais sur master.')
+    const master = launchText('merge', { ...ctx, base: 'master' })
+    expect(master.ok && master.text.split('\n').at(-1)).toBe('Garde-fou de Canopy : la base est master, ne merge pas la PR et ne pousse jamais sur master : laisse-la ouverte.')
+  })
+
+  it('fails like the render when a value is missing', () => {
+    expect(launchText('merge {pr}', ctx)).toEqual({ ok: false, error: expect.stringContaining('{pr}') })
   })
 })

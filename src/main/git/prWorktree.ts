@@ -45,9 +45,11 @@ export function prBranchName(pr: PrHead): string {
   return slug === '' ? `pr/${pr.number}` : `pr/${pr.number}-${slug}`
 }
 
-const pullRef = (n: number): string => `refs/canopy/pull/${n}`
+/** Where the head of PR `n` is fetched. */
+export const pullRef = (n: number): string => `refs/canopy/pull/${n}`
 
-const isReviewBranch = async (root: string, branch: string): Promise<boolean> =>
+/** A branch Canopy made for a fork PR: never one of the user's own. */
+export const isReviewBranch = async (root: string, branch: string): Promise<boolean> =>
   (await git(root, ['config', '--get', `branch.${branch}.pushRemote`], { okCodes: [1] })).trim() === REVIEW_PUSH_REMOTE
 
 /** The local branch a fork PR was opened on before, whatever its title was then; never a branch of the user's own. */
@@ -108,14 +110,14 @@ export async function openPrWorktree(repo: string, pr: PrHead, o: { trusted?: bo
   const sha = (await git(root, ['rev-parse', '--verify', `${pullRef(pr.number)}^{commit}`])).trim()
 
   const branch = (pr.fork ? await existingForkBranch(root, pr.number) : null) ?? prBranchName(pr)
-  const result = (worktree: Worktree, outcome: PrWorktreeOutcome): PrWorktree =>
-    ({ worktree, branch, base: `${remote}/${pr.base}`, outcome, review: pr.fork })
+  const result = (worktree: Worktree, outcome: PrWorktreeOutcome, newWorktree: boolean): PrWorktree =>
+    ({ worktree, branch, base: `${remote}/${pr.base}`, outcome, review: pr.fork, newWorktree })
 
   const taken = (): Error => new Error(`La branche "${branch}" existe déjà et n’est pas celle de cette PR`)
   const open = (await listWorktrees(root)).find((w) => w.branch === branch)
   if (open) {
     if (pr.fork && !(await isReviewBranch(root, branch))) throw taken()
-    return result(open, await update(open.path, sha, trusted))
+    return result(open, await update(open.path, sha, trusted), false)
   }
 
   let outcome: PrWorktreeOutcome = 'created'
@@ -136,5 +138,5 @@ export async function openPrWorktree(repo: string, pr: PrHead, o: { trusted?: bo
     else await git(root, ['branch', `--set-upstream-to=${remote}/${pr.head}`, '--', branch])
   }
   const worktree = await createWorktree(root, { name: branch.replace(/\//g, '-'), branch, existing: true, trusted })
-  return result(worktree, outcome)
+  return result(worktree, outcome, true)
 }

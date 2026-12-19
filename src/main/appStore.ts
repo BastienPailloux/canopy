@@ -3,6 +3,7 @@ import { dirname, isAbsolute } from 'node:path'
 import type { CanopyConfig } from '../shared/api'
 import type { LinearLink } from '../shared/linear'
 import type { AutoMergeEntry } from '../shared/pr'
+import type { ReviewMark } from '../shared/reviewQueue'
 import { EMPTY_GROUPS, readGroups, type WorktreeGroups } from '../shared/worktreeGroups'
 import { DEFAULT_WORKFLOWS, MAX_WORKFLOWS, parseWorkflow, readWorkflows, type Workflow } from '../shared/workflows'
 import { validateConfig } from './terminal/config'
@@ -50,6 +51,8 @@ interface State {
   autoMerges: Record<string, AutoMergeEntry>
   /** The PR last merged (or put on auto-merge) from the tab, by worktree: the merged-PR watch leaves it to the tab. */
   tabMerges: Record<string, number>
+  /** Worktrees « Tester » created for a PR under review, by path: offered for cleanup once the review is over. */
+  reviewWorktrees: Record<string, ReviewMark>
   /** « Tester la PR » config set in the settings, by main worktree root. Replaces `.canopy/config.json`. */
   launchConfigs: Record<string, CanopyConfig>
   /** Worktree last selected in each recent folder. */
@@ -75,7 +78,7 @@ const copyWorkflow = (w: Workflow): Workflow =>
 
 /** Validates each field on its own: a bad field resets to its default, the rest is kept. */
 function sanitize(raw: unknown): State {
-  const state: State = { recentRepos: [], approvedConfigs: {}, approvedLaunchConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, tabMerges: {}, launchConfigs: {}, lastEntries: {}, worktreeGroups: {}, workflows: [], prefs: {} }
+  const state: State = { recentRepos: [], approvedConfigs: {}, approvedLaunchConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, tabMerges: {}, reviewWorktrees: {}, launchConfigs: {}, lastEntries: {}, worktreeGroups: {}, workflows: [], prefs: {} }
   // A file without the key (first launch) gets the defaults; an empty list is the user's choice and stays empty.
   // Not written now: the next save does. Until then each launch seeds the same, its id being fixed.
   state.workflows = isRecord(raw) && Array.isArray(raw.workflows) ? readWorkflows(raw.workflows) : DEFAULT_WORKFLOWS.map(copyWorkflow)
@@ -138,6 +141,15 @@ function sanitize(raw: unknown): State {
   if (isRecord(raw.tabMerges)) {
     for (const [wt, n] of Object.entries(raw.tabMerges)) {
       if (isAbsolute(wt) && typeof n === 'number' && Number.isSafeInteger(n) && n > 0) state.tabMerges[wt] = n
+    }
+  }
+  if (isRecord(raw.reviewWorktrees)) {
+    for (const [wt, m] of Object.entries(raw.reviewWorktrees)) {
+      if (isAbsolute(wt) && isRecord(m) && typeof m.root === 'string' && isAbsolute(m.root) && typeof m.owner === 'string' && m.owner !== '' &&
+        typeof m.name === 'string' && m.name !== '' && typeof m.number === 'number' && Number.isSafeInteger(m.number) && m.number > 0 &&
+        typeof m.title === 'string' && typeof m.branch === 'string' && m.branch !== '' && typeof m.fork === 'boolean') {
+        state.reviewWorktrees[wt] = { root: m.root, owner: m.owner, name: m.name, number: m.number, title: m.title, branch: m.branch, fork: m.fork }
+      }
     }
   }
   if (isRecord(raw.launchConfigs)) {
@@ -237,6 +249,13 @@ export class AppStore {
     this.save()
   }
 
+  /** Frees the ports kept for a worktree: once it is gone, another may take them. */
+  forgetPorts(worktree: string): void {
+    if (!Object.hasOwn(this.state.ports, worktree)) return
+    delete this.state.ports[worktree]
+    this.save()
+  }
+
   /** Remembers the base branch of a repo (its main worktree root), or forgets it with null. */
   setRepoBase(repo: string, branch: string | null): void {
     if (branch === null) delete this.state.repoBases[repo]
@@ -324,6 +343,21 @@ export class AppStore {
       delete this.state.tabMerges[worktree]
     } else {
       this.state.tabMerges[worktree] = number
+    }
+    this.save()
+  }
+
+  reviewWorktrees(): Record<string, ReviewMark> {
+    return Object.fromEntries(Object.entries(this.state.reviewWorktrees).map(([p, m]) => [p, { ...m }]))
+  }
+
+  /** Marks `worktree` as opened for the review of a PR, or forgets the mark with null. */
+  setReviewWorktree(worktree: string, mark: ReviewMark | null): void {
+    if (mark === null) {
+      if (!Object.hasOwn(this.state.reviewWorktrees, worktree)) return
+      delete this.state.reviewWorktrees[worktree]
+    } else {
+      this.state.reviewWorktrees[worktree] = { ...mark }
     }
     this.save()
   }
