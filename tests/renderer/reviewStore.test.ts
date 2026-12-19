@@ -133,7 +133,7 @@ describe('reviewStore', () => {
   describe('« Tester »', () => {
     const GTIN = '/r/.worktrees/gtin'
     const opened = (over: Partial<PrWorktree> = {}): PrWorktree =>
-      ({ worktree: wt(GTIN, 'feat/gtin'), branch: 'feat/gtin', base: 'origin/main', outcome: 'created', review: false, ...over })
+      ({ worktree: wt(GTIN, 'feat/gtin'), branch: 'feat/gtin', base: 'origin/main', outcome: 'created', review: false, newWorktree: true, ...over })
     const web: TerminalInfo = { id: 'term-2', cwd: GTIN, label: 'web', kind: 'service', running: true, port: 4100 }
     const state = (i = item()): TestState | undefined => useReview.getState().tests[testKey(i)]
 
