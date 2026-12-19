@@ -250,4 +250,38 @@ describe('openPrWorktree', () => {
     expect(await git(repo.path, ['rev-parse', 'pr/2-fix-the-thing'])).toBe(mine)
     await expect(git(repo.path, ['config', 'branch.pr/2-fix-the-thing.pushRemote'])).rejects.toThrow()
   })
+
+  it('never takes over a worktree of mine on a branch named like a fork PR branch', async () => {
+    const { repo, bare } = await setup()
+    await forkPr(bare, 2)
+    await git(repo.path, ['worktree', 'add', '-q', '-b', 'pr/2-fix-the-thing', join(dirname(repo.path), 'mine-wt')])
+    const mine = await git(repo.path, ['rev-parse', 'pr/2-fix-the-thing'])
+    await expect(openPrWorktree(repo.path, pr({ number: 2, head: 'main', fork: true, title: 'Fix the thing' }))).rejects.toThrow('existe déjà')
+    expect(await git(repo.path, ['rev-parse', 'pr/2-fix-the-thing'])).toBe(mine)
+  })
+
+  it('makes a local branch of the PR without upstream track the remote', async () => {
+    const { repo } = await setup()
+    const sha = await sameRepoPr(repo, 1, 'feat/gtin')
+    await git(repo.path, ['branch', '--no-track', 'feat/gtin', sha])
+    const r = await openPrWorktree(repo.path, pr({ number: 1, head: 'feat/gtin' }))
+    expect(await git(r.worktree.path, ['rev-parse', '--abbrev-ref', '@{upstream}'])).toBe('origin/feat/gtin')
+  })
+
+  it('keeps the upstream a local branch of the PR already has', async () => {
+    const { repo } = await setup()
+    const sha = await sameRepoPr(repo, 1, 'feat/gtin')
+    await git(repo.path, ['branch', '--no-track', 'feat/gtin', sha])
+    await git(repo.path, ['branch', '--set-upstream-to=origin/main', 'feat/gtin'])
+    const r = await openPrWorktree(repo.path, pr({ number: 1, head: 'feat/gtin' }))
+    expect(await git(r.worktree.path, ['rev-parse', '--abbrev-ref', '@{upstream}'])).toBe('origin/main')
+  })
+
+  it('does not open a PR in an untrusted partial clone: the checkout could fetch on its own, with a prompt', async () => {
+    const { repo } = await setup()
+    await sameRepoPr(repo, 1, 'feat/gtin')
+    await git(repo.path, ['config', 'remote.origin.promisor', 'true'])
+    await expect(openPrWorktree(repo.path, pr({ number: 1, head: 'feat/gtin' }))).rejects.toThrow('clone partiel')
+    await expect(openPrWorktree(repo.path, pr({ number: 1, head: 'feat/gtin' }), { trusted: true })).resolves.toMatchObject({ outcome: 'created' })
+  })
 })

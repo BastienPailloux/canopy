@@ -1,7 +1,7 @@
 import type { PrWorktree, PrWorktreeOutcome } from '../../shared/pr'
 import type { Worktree } from '../../shared/types'
 import { git } from './exec'
-import { FETCH_ENV, fetchArgs, hasUnknownLocalConfig, localConfig } from './fetchGuard'
+import { FETCH_ENV, fetchArgs, hasUnknownLocalConfig, isPartialClone, localConfig } from './fetchGuard'
 import { createWorktree, hasRef, listWorktrees, mainWorktreeRoot } from './worktrees'
 
 /** What GitHub says of the PR to open. */
@@ -95,8 +95,11 @@ export async function openPrWorktree(repo: string, pr: PrHead, o: { trusted?: bo
   if (!isRemoteName(remote)) throw new Error('Remote invalide')
   const trusted = o.trusted === true
   const root = await mainWorktreeRoot(repo)
-  if (!trusted && hasUnknownLocalConfig(await localConfig(root))) {
-    throw new Error('PR non récupérée : la configuration locale du dépôt n’est pas approuvée et pourrait lancer des commandes')
+  if (!trusted) {
+    const config = await localConfig(root)
+    if (hasUnknownLocalConfig(config)) throw new Error('PR non récupérée : la configuration locale du dépôt n’est pas approuvée et pourrait lancer des commandes')
+    // The checkout would fetch missing objects on its own, out of FETCH_ENV: it could hang on a prompt.
+    if (isPartialClone(config)) throw new Error('PR non récupérée : dépôt non approuvé en clone partiel, le checkout pourrait récupérer des objets sans garde')
   }
 
   const refspecs = [`+refs/pull/${pr.number}/head:${pullRef(pr.number)}`, `+refs/heads/${pr.base}:refs/remotes/${remote}/${pr.base}`]
@@ -108,18 +111,25 @@ export async function openPrWorktree(repo: string, pr: PrHead, o: { trusted?: bo
   const result = (worktree: Worktree, outcome: PrWorktreeOutcome): PrWorktree =>
     ({ worktree, branch, base: `${remote}/${pr.base}`, outcome, review: pr.fork })
 
+  const taken = (): Error => new Error(`La branche "${branch}" existe déjà et n’est pas celle de cette PR`)
   const open = (await listWorktrees(root)).find((w) => w.branch === branch)
-  if (open) return result(open, await update(open.path, sha, trusted))
+  if (open) {
+    if (pr.fork && !(await isReviewBranch(root, branch))) throw taken()
+    return result(open, await update(open.path, sha, trusted))
+  }
 
   let outcome: PrWorktreeOutcome = 'created'
   if (await hasRef(root, `refs/heads/${branch}`)) {
-    if (pr.fork && !(await isReviewBranch(root, branch))) throw new Error(`La branche "${branch}" existe déjà et n’est pas celle de cette PR`)
+    if (pr.fork && !(await isReviewBranch(root, branch))) throw taken()
     const tip = (await git(root, ['rev-parse', `refs/heads/${branch}`])).trim()
     if (tip !== sha) {
       // Compare-and-swap on the old tip: a commit made meanwhile is never overwritten.
       if (await isAncestorOf(root, tip, sha)) await git(root, ['update-ref', `refs/heads/${branch}`, sha, tip])
       else outcome = 'diverged'
     }
+    // Tracks the PR's remote like a new one, unless the user set an upstream of their own.
+    const tracked = await git(root, ['config', '--get', `branch.${branch}.merge`], { okCodes: [1] })
+    if (!pr.fork && tracked.trim() === '') await git(root, ['branch', `--set-upstream-to=${remote}/${pr.head}`, '--', branch])
   } else {
     await git(root, ['branch', '--no-track', '--', branch, sha])
     if (pr.fork) await git(root, ['config', `branch.${branch}.pushRemote`, REVIEW_PUSH_REMOTE])

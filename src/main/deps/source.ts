@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, posix } from 'node:path'
 import { currentEnv } from '../env'
 import { git as run } from '../git/exec'
-import { FETCH_ENV, fetchArgs, hasUnknownLocalConfig, localConfig } from '../git/fetchGuard'
+import { FETCH_ENV, fetchArgs, hasUnknownLocalConfig, isPartialClone, localConfig } from '../git/fetchGuard'
 import { resolveBaseRef } from '../git/refs'
 import { mainWorktreeRoot } from '../git/worktrees'
 import { readRegularFile } from '../safeRead'
@@ -28,18 +28,6 @@ const unreadable = (path: string, ecosystem: Unit['ecosystem']): Unit =>
  */
 const NO_LAZY_FETCH = { GIT_NO_LAZY_FETCH: '1' }
 const git: typeof run = (cwd, args, opts = {}) => run(cwd, args, { ...opts, env: { ...NO_LAZY_FETCH, ...opts.env } })
-
-/**
- * Any read of a missing object would fetch it from the promisor remote, running the repo's own config.
- * GIT_NO_LAZY_FETCH forbids that only from git 2.45: older git (Apple's) ignores it, so such a repo is never read.
- * Presence, not value: git reads any non-zero int as true, and a partialclonefilter alone makes a promisor remote.
- */
-function isPartialClone(config: { key: string }[]): boolean {
-  return config.some(({ key }) => {
-    const k = key.toLowerCase()
-    return k === 'extensions.partialclone' || (k.startsWith('remote.') && (k.endsWith('.promisor') || k.endsWith('.partialclonefilter')))
-  })
-}
 
 async function refresh(root: string, branch: string, timeoutMs: number, config: { key: string }[]): Promise<string | null> {
   try {

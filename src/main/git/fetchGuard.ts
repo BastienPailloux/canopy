@@ -57,6 +57,18 @@ export function hasUnknownLocalConfig(config: { key: string }[]): boolean {
 }
 
 /**
+ * Any read of a missing object would fetch it from the promisor remote, running the repo's own config.
+ * GIT_NO_LAZY_FETCH forbids that only from git 2.45: older git (Apple's) ignores it, so such a repo is never read.
+ * Presence, not value: git reads any non-zero int as true, and a partialclonefilter alone makes a promisor remote.
+ */
+export function isPartialClone(config: { key: string }[]): boolean {
+  return config.some(({ key }) => {
+    const k = key.toLowerCase()
+    return k === 'extensions.partialclone' || (k.startsWith('remote.') && (k.endsWith('.promisor') || k.endsWith('.partialclonefilter')))
+  })
+}
+
+/**
  * `git fetch` of `refspecs` from `remote` (a configured remote's name, never a URL or a flag): plain transports only,
  * no tags, no submodules, no maintenance, no FETCH_HEAD.
  */
