@@ -3,12 +3,13 @@ import { displayKeys, SHORTCUTS, type ShortcutId } from '../../shared/shortcuts'
 import { useApp } from '../store'
 import { useModal } from './useModal'
 
-const workflowKeys = SHORTCUTS.filter((s) => s.menu === 'workflows').map((s) => displayKeys(s.accelerator))
+const workflows = SHORTCUTS.filter((s) => s.menu === 'workflows')
+const workflowKeys = workflows.map((s) => displayKeys(s.accelerator))
 
 interface Row { keys: string; label: string }
 
 /** The help's sections; every shortcut of the menu belongs to one. */
-export const HELP_GROUPS: { title: string; ids: ShortcutId[]; extra?: Row[] }[] = [
+export const HELP_GROUPS: { title: string; ids: ShortcutId[]; /** One row shown for all of `ids`. */ summary?: Row; extra?: Row[] }[] = [
   { title: 'Écrans', ids: ['view-sessions', 'view-code', 'view-tickets', 'view-mockups', 'view-deps', 'view-review', 'code-focus'] },
   { title: 'Worktrees et sessions', ids: ['worktree-next', 'worktree-previous', 'new-worktree', 'new-session'], extra: [{ keys: '⌘W', label: "Fermer l'onglet" }] },
   { title: 'Tickets', ids: ['new-ticket'], extra: [{ keys: '⌘F', label: 'Rechercher un ticket (Tickets)' }] },
@@ -25,7 +26,11 @@ export const HELP_GROUPS: { title: string; ids: ShortcutId[]; extra?: Row[] }[] 
     ]
   },
   // One line for the nine: what each launches depends on the workflows of the repo.
-  { title: 'Workflows', ids: [], extra: [{ keys: `${workflowKeys[0]} … ${workflowKeys.at(-1)}`, label: 'Lancer le workflow 1 à 9 de la liste du dépôt' }] },
+  {
+    title: 'Workflows',
+    ids: workflows.map((s) => s.id),
+    summary: { keys: `${workflowKeys[0]} … ${workflowKeys.at(-1)}`, label: 'Lancer le workflow 1 à 9 de la liste du dépôt' }
+  },
   { title: 'Aide', ids: ['help'] }
 ]
 
@@ -46,7 +51,7 @@ export function ShortcutHelp(): React.JSX.Element {
           <table key={g.title}>
             <caption>{g.title}</caption>
             <tbody>
-              {[...rowsOf(g.ids), ...(g.extra ?? [])].map((r) => (
+              {[...(g.summary ? [g.summary] : rowsOf(g.ids)), ...(g.extra ?? [])].map((r) => (
                 <tr key={r.keys}><td className="keys mono">{r.keys}</td><td>{r.label}</td></tr>
               ))}
             </tbody>
