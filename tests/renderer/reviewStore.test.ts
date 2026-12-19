@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { connectReview, openReviewItem, refreshReview, reviewCount, useReview, worktreeFor } from '../../src/renderer/pr/reviewStore'
+import { connectReview, openReviewItem, refreshReview, reviewCount, testReviewItem, useReview, worktreeFor } from '../../src/renderer/pr/reviewStore'
+import { testPR } from '../../src/renderer/terminal/terminalStore'
 import { useApp } from '../../src/renderer/store'
 import type { ReviewQueue, ReviewQueueItem } from '../../src/shared/reviewQueue'
 import type { Workspace, Worktree } from '../../src/shared/types'
+
+// « Tester la PR » runs setup and services: only whether and where it is asked matters here.
+vi.mock('../../src/renderer/terminal/terminalStore', async (original) => ({
+  ...(await original<typeof import('../../src/renderer/terminal/terminalStore')>()),
+  testPR: vi.fn(async () => undefined)
+}))
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 const item = (over: Partial<ReviewQueueItem> = {}): ReviewQueueItem => ({
@@ -33,6 +40,7 @@ describe('reviewStore', () => {
       on: vi.fn((name: string, fn: (p: unknown) => void) => { listeners[name] = fn; return () => { delete listeners[name] } })
     }
     vi.stubGlobal('window', { canopy })
+    vi.mocked(testPR).mockClear()
     useReview.setState({ queue: null, refreshing: false, scope: 'all', hideDrafts: false, worktrees: {}, error: null })
     useApp.setState({ repo: '/r', worktree: '/r', worktrees: [wt('/r', 'main', true)], workspace: workspace('/r', '/r', [wt('/r', 'main', true)]), view: 'sessions' })
   })
@@ -117,6 +125,26 @@ describe('reviewStore', () => {
   it('opens nothing without a local worktree', async () => {
     expect(await openReviewItem(item())).toBe(false)
     expect(await openReviewItem(item({ repo: null }))).toBe(false)
+    expect(useApp.getState().view).toBe('sessions')
+  })
+
+  it('« Tester » opens the PR worktree on the PR tab, then tests it there', async () => {
+    const ws = workspace('/r', '/r', [wt('/r', 'main', true), wt('/r/.worktrees/gtin', 'feat/gtin')])
+    useApp.setState({ workspace: ws, worktrees: ws.entries.map((e) => e.worktree) })
+    vi.mocked(testPR).mockImplementationOnce(async () => {
+      // Selected first: the terminals it starts belong to that worktree.
+      expect(useApp.getState().worktree).toBe('/r/.worktrees/gtin')
+      expect(useApp.getState().view).toBe('pr')
+    })
+    expect(await testReviewItem(item())).toBe(true)
+    expect(testPR).toHaveBeenCalledTimes(1)
+    expect(testPR).toHaveBeenCalledWith('/r/.worktrees/gtin')
+  })
+
+  it('« Tester » runs nothing without a worktree to open', async () => {
+    expect(await testReviewItem(item())).toBe(false)
+    expect(await testReviewItem(item({ repo: null }))).toBe(false)
+    expect(testPR).not.toHaveBeenCalled()
     expect(useApp.getState().view).toBe('sessions')
   })
 })
