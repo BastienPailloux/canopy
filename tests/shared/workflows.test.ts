@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_WORKFLOWS, MAX_WORKFLOWS, MAX_WORKFLOW_NAME, parseWorkflow, promptVariables, readWorkflows, renderWorkflow,
+  DEFAULT_WORKFLOWS, MAX_WORKFLOWS, MAX_WORKFLOW_NAME, missingCommands, parseWorkflow, promptCommands, promptVariables, readWorkflows, renderWorkflow,
   type Workflow, type WorkflowContext
 } from '../../src/shared/workflows'
 
@@ -98,6 +98,38 @@ describe('DEFAULT_WORKFLOWS', () => {
   it('holds « Finaliser le ticket », valid', () => {
     expect(DEFAULT_WORKFLOWS.map((w) => w.name)).toEqual(['Finaliser le ticket'])
     for (const w of DEFAULT_WORKFLOWS) expect(parseWorkflow(w)).toEqual(w)
+  })
+
+  it('follows the epic: review, PR with /prdesc, Copilot review, merge, never to master', () => {
+    const { prompt } = DEFAULT_WORKFLOWS[0]
+    expect(promptCommands(prompt)).toEqual(['adv-code-review', 'prdesc'])
+    expect(prompt).toContain('Copilot')
+    expect(prompt).toMatch(/merge/i)
+    expect(prompt).toMatch(/jamais[^\n]*master/)
+  })
+})
+
+describe('promptCommands', () => {
+  it('finds the /commands cited anywhere, each once, in order', () => {
+    expect(promptCommands('/review puis lance /prdesc.\nEnfin (/review) et « /plugin:cmd »')).toEqual(['review', 'prdesc', 'plugin:cmd'])
+  })
+
+  it('ignores paths, URLs and fractions', () => {
+    expect(promptCommands('Lis /Users/x/a.ts, https://x.dev/doc, 1/2 et src/a')).toEqual([])
+  })
+
+  it('a command between backticks, as Markdown writes it', () => {
+    expect(promptCommands('Lance `/prdesc` puis `/review`.')).toEqual(['prdesc', 'review'])
+  })
+
+  it('a trailing colon or dot ends the name', () => {
+    expect(promptCommands('Lance /prdesc: puis /review.')).toEqual(['prdesc', 'review'])
+  })
+})
+
+describe('missingCommands', () => {
+  it('lists the cited commands the worktree does not have', () => {
+    expect(missingCommands('Lance /review puis /prdesc puis /review', ['review', 'compact'])).toEqual(['prdesc'])
   })
 })
 

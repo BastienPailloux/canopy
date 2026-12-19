@@ -1,4 +1,4 @@
-export type SettingsPageId = 'account' | 'linear' | 'trusted' | 'tickets' | 'launch'
+export type SettingsPageId = 'account' | 'linear' | 'trusted' | 'workflows' | 'tickets' | 'launch'
 
 export interface SettingsGroup {
   label: string
@@ -13,7 +13,7 @@ const REPO_PAGES: SettingsPageId[] = ['tickets', 'launch']
 
 /** The sidebar: the app's pages, then those of the open repo, if any. */
 export function settingsGroups(repo: string | null): SettingsGroup[] {
-  const app: SettingsGroup = { label: 'Application', pages: [{ id: 'account', label: 'Compte Claude' }, { id: 'linear', label: 'Linear' }, { id: 'trusted', label: 'Dépôts approuvés' }] }
+  const app: SettingsGroup = { label: 'Application', pages: [{ id: 'account', label: 'Compte Claude' }, { id: 'linear', label: 'Linear' }, { id: 'trusted', label: 'Dépôts approuvés' }, { id: 'workflows', label: 'Workflows' }] }
   if (repo === null) return [app]
   const name = repo.split('/').filter(Boolean).pop() ?? repo
   return [app, { label: 'Dépôt', name, title: repo, pages: [{ id: 'tickets', label: 'Tickets' }, { id: 'launch', label: 'Tester la PR' }] }]
