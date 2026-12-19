@@ -3,7 +3,13 @@ export type ShortcutId =
   | 'worktree-next' | 'worktree-previous'
   | 'new-worktree' | 'new-session' | 'new-ticket' | 'dictation' | 'capture-screenshot' | 'capture-recording'
   | 'code-focus'
+  | WorkflowShortcutId
   | 'help'
+
+/** ⌥⌘1 to ⌥⌘9: the workflows of the active repo, in the user's order. */
+export type WorkflowShortcutId = `workflow-${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9}`
+
+export const WORKFLOW_SHORTCUTS = 9
 
 /** A global shortcut: an app menu entry, so that it fires before Monaco or xterm can take the keys. */
 export interface Shortcut {
@@ -12,7 +18,7 @@ export interface Shortcut {
   accelerator: string
   label: string
   /** The app menu it sits in. */
-  menu: 'go' | 'file' | 'view' | 'help'
+  menu: 'go' | 'file' | 'view' | 'workflows' | 'help'
   /** What must be active for it to do anything; its menu entry is greyed otherwise. */
   needs: 'repo' | 'worktree' | null
 }
@@ -35,6 +41,10 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'capture-screenshot', accelerator: 'CmdOrCtrl+Alt+Shift+4', label: "Capture d'écran…", menu: 'file', needs: 'worktree' },
   { id: 'capture-recording', accelerator: 'CmdOrCtrl+Alt+Shift+5', label: "Enregistrer l'écran…", menu: 'file', needs: 'worktree' },
   { id: 'code-focus', accelerator: 'CmdOrCtrl+B', label: 'Code en plein écran', menu: 'view', needs: 'worktree' },
+  // ⌘1 to ⌘5 are the screens: ⌥ keeps the digits for the workflows. Their names change with the repo, the menu stays generic.
+  ...Array.from({ length: WORKFLOW_SHORTCUTS }, (_, i): Shortcut => ({
+    id: `workflow-${i + 1}` as WorkflowShortcutId, accelerator: `CmdOrCtrl+Alt+${i + 1}`, label: `Lancer le workflow ${i + 1}`, menu: 'workflows', needs: 'worktree'
+  })),
   { id: 'help', accelerator: 'CmdOrCtrl+Shift+H', label: 'Raccourcis clavier', menu: 'help', needs: null }
 ]
 
@@ -48,6 +58,12 @@ export function displayKeys(accelerator: string): string {
   const key = parts.pop() ?? ''
   const mods = parts.sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b))
   return [...mods, key].map((p) => GLYPHS[p] ?? p).join('')
+}
+
+/** The rank (from 1) of a workflow shortcut, else null. */
+export function workflowRank(id: ShortcutId): number | null {
+  const m = /^workflow-([1-9])$/.exec(id)
+  return m ? Number(m[1]) : null
 }
 
 /** What is active in the page, as far as the shortcuts care. */

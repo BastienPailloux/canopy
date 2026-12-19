@@ -174,3 +174,29 @@ export function renderWorkflow(prompt: string, ctx: WorkflowContext): RenderResu
   if (pr && used.includes('pr')) data.push('', DATA_NOTE(`l'adresse de la PR #${pr.number}`), fenced(pr.url))
   return { ok: true, text: [body, ...data].join('\n') }
 }
+
+/** The workflows offered in `repo` (a main worktree root), in the user's order. No repo open: only those of every repo. */
+export function workflowsFor(list: readonly Workflow[], repo: string | null): Workflow[] {
+  return list.filter((w) => w.scope.kind === 'all' || (repo !== null && w.scope.roots.includes(repo)))
+}
+
+// Tested on the prompt the user wrote, not on the data: a ticket title saying « merge » steers nothing.
+const MERGES = /(?<!\p{L})(?:merg|fusionn)/iu
+
+function mergeGuard(base: string | null): string {
+  const lead = 'Garde-fou de Canopy : '
+  if (base === null) return `${lead}ne merge jamais vers master et ne pousse jamais sur master.`
+  if (base === 'master') return `${lead}la base est master, ne merge pas la PR et ne pousse jamais sur master : laisse-la ouverte.`
+  return `${lead}la PR se merge uniquement vers ${base}. Ne merge jamais vers master et ne pousse jamais sur master.`
+}
+
+/**
+ * What a launch sends: the rendered prompt and, when the prompt speaks of merging, a last line naming the expected
+ * target (`{base}`) and banning master, the release branch, whatever the prompt says.
+ */
+export function launchText(prompt: string, ctx: WorkflowContext): RenderResult {
+  const rendered = renderWorkflow(prompt, ctx)
+  if (!rendered.ok || !MERGES.test(prompt)) return rendered
+  const base = ctx.base ? inline(ctx.base) : ''
+  return { ok: true, text: `${rendered.text}\n\n${mergeGuard(base === '' ? null : base)}` }
+}

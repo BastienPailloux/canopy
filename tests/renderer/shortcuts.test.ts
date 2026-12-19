@@ -24,7 +24,7 @@ it('tells the main process what is active, only when it changes', () => {
 })
 
 const wt = (path: string): Worktree => ({ path, branch: path.slice(1), head: 'abc1234', isMain: path === '/a' }) as Worktree
-const deps = (over: Partial<ShortcutDeps> = {}): ShortcutDeps => ({ modalOpen: () => false, newTab: vi.fn(() => 'tab'), ...over })
+const deps = (over: Partial<ShortcutDeps> = {}): ShortcutDeps => ({ modalOpen: () => false, newTab: vi.fn(() => 'tab'), launchWorkflowAt: vi.fn(), ...over })
 const open = (): void => { useApp.setState({ repo: '/a', worktree: '/a', worktrees: [wt('/a'), wt('/b')] }) }
 
 it('nextWorktree walks the list in a loop', () => {
@@ -224,4 +224,21 @@ it('code-focus toggles Code in full screen, and shows Code from another screen',
   runShortcut('code-focus', deps())
   expect(useApp.getState().view).toBe('code')
   expect(useLayout.getState().focus).toBe(true)
+})
+
+it('⌥⌘1 to ⌥⌘9 launch the workflow of that rank in the active worktree, never behind a dialog', () => {
+  open()
+  const d = deps()
+  runShortcut('workflow-3', d)
+  expect(d.launchWorkflowAt).toHaveBeenCalledWith(3, '/a')
+  const blocked = deps({ modalOpen: () => true })
+  runShortcut('workflow-1', blocked)
+  expect(blocked.launchWorkflowAt).not.toHaveBeenCalled()
+})
+
+it('the workflow shortcuts need a worktree', () => {
+  useApp.setState({ repo: '/a', worktree: null })
+  const d = deps()
+  runShortcut('workflow-1', d)
+  expect(d.launchWorkflowAt).not.toHaveBeenCalled()
 })

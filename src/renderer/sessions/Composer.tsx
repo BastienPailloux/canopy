@@ -5,6 +5,9 @@ import { displayKeys, SHORTCUTS, type ShortcutId } from '../../shared/shortcuts'
 import { ACCEPTED_TYPES, imageLimitError, readDocument, readImage, recordingLabel, sortFiles } from './attachments'
 import { applyCompletion, filterCommands, filterFiles, findTrigger, wantsProcess, type Trigger } from './completion'
 import { dictateInto } from './dictation'
+import { workflowsFor, type Workflow } from '../../shared/workflows'
+import { useApp } from '../store'
+import { launchWorkflow } from './workflowLaunch'
 import { captureErrorOf, interrupt, setDraftDocuments, setDraftImages, setDraftRecordings, setDraftText, setMode, setModel, startCaptureFor, submit, useSessions, warmUp, type SessionTab } from './sessionStore'
 
 /** Until a session can list its own models. */
@@ -39,21 +42,33 @@ const CAPTURES = [
   { kind: 'recording', label: 'Enregistrer', keys: keysOf('capture-recording') }
 ] as const
 
-/** The camera button: a screenshot or a recording, for this tab whatever the user does while Canopy is hidden. */
-function CaptureMenu(props: { tabId: string }): React.JSX.Element {
+/** A menu button of the composer bar: focus on the first entry, arrows to move, Échap and a click outside to close. */
+function useMenu(count: number): {
+  open: boolean
+  setOpen: (open: boolean) => void
+  root: React.RefObject<HTMLDivElement | null>
+  button: React.RefObject<HTMLButtonElement | null>
+  items: React.RefObject<(HTMLButtonElement | null)[]>
+  onKeyDown: (e: React.KeyboardEvent) => void
+} {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const items = useRef<(HTMLButtonElement | null)[]>([])
   useEffect(() => {
     if (!open) return
-    items.current[0]?.focus()
     const close = (e: MouseEvent): void => {
       if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', close)
     return () => document.removeEventListener('mousedown', close)
   }, [open])
+  // Entries read on opening arrive after it: the first takes the focus then, unless the user already moved to another.
+  useEffect(() => {
+    if (!open) return
+    const inside = items.current.slice(0, count).some((b) => b === document.activeElement)
+    if (!inside) items.current[0]?.focus()
+  }, [open, count])
   const onKeyDown = (e: React.KeyboardEvent): void => {
     if (e.key === 'Escape') {
       // Only the menu closes: the composer must not hear this Échap.
@@ -61,13 +76,19 @@ function CaptureMenu(props: { tabId: string }): React.JSX.Element {
       e.stopPropagation()
       setOpen(false)
       button.current?.focus()
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && count > 0) {
       e.preventDefault()
       const at = items.current.findIndex((b) => b === document.activeElement)
-      const next = (at + (e.key === 'ArrowDown' ? 1 : -1) + CAPTURES.length) % CAPTURES.length
+      const next = (at + (e.key === 'ArrowDown' ? 1 : -1) + count) % count
       items.current[next]?.focus()
     }
   }
+  return { open, setOpen, root, button, items, onKeyDown }
+}
+
+/** The camera button: a screenshot or a recording, for this tab whatever the user does while Canopy is hidden. */
+function CaptureMenu(props: { tabId: string }): React.JSX.Element {
+  const { open, setOpen, root, button, items, onKeyDown } = useMenu(CAPTURES.length)
   return (
     <div className="capture-menu" ref={root}>
       <button ref={button} type="button" className="icon-btn" aria-label="Capturer l'écran" title="Capturer l'écran"
@@ -81,6 +102,50 @@ function CaptureMenu(props: { tabId: string }): React.JSX.Element {
               <span className="muted">{c.keys}</span>
             </button>
           ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+const workflowKeys = SHORTCUTS.filter((s) => s.menu === 'workflows').map((s) => displayKeys(s.accelerator))
+
+/** « Workflows ▾ »: the workflows of the repo, read again at each opening since the settings may have changed them. */
+function WorkflowMenu(props: { tab: SessionTab }): React.JSX.Element {
+  const { tab } = props
+  const repo = useApp((s) => s.repo)
+  const [list, setList] = useState<Workflow[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const shown = list === null ? [] : workflowsFor(list, repo)
+  const { open, setOpen, root, button, items, onKeyDown } = useMenu(shown.length)
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    // Nothing to click before the fresh list: the last one may hold a workflow deleted or edited since.
+    setList(null)
+    setError(null)
+    window.canopy.workflows().then((l) => { if (live) setList(l) }, (e: unknown) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
+    return () => { live = false }
+  }, [open])
+  const run = (w: Workflow): void => {
+    setOpen(false)
+    void launchWorkflow(w, tab.cwd, { tabId: tab.id })
+  }
+  return (
+    <div className="workflow-menu" ref={root}>
+      <button ref={button} type="button" className="secondary" aria-haspopup="menu" aria-expanded={open}
+        title="Lancer un workflow des réglages" onClick={() => setOpen(!open)}>Workflows ▾</button>
+      {open && (
+        <div className="menu" role="menu" aria-label="Workflows" onKeyDown={onKeyDown}>
+          {shown.map((w, i) => (
+            <button key={w.id} ref={(el) => { items.current[i] = el }} type="button" role="menuitem" onClick={() => run(w)}>
+              <span>{w.name}</span>
+              {workflowKeys[i] && <span className="muted">{workflowKeys[i]}</span>}
+            </button>
+          ))}
+          {list === null && !error && <p className="menu-empty">Chargement…</p>}
+          {list !== null && shown.length === 0 && <p className="menu-empty">Aucun workflow pour ce dépôt. Ajoute-en dans les réglages.</p>}
+          {error && <p className="menu-empty" role="alert">{error}</p>}
         </div>
       )}
     </div>
@@ -293,6 +358,7 @@ export function Composer(props: { tab: SessionTab; worktreeLabel: string }): Rea
           <button type="button" className="icon-btn" aria-label="Joindre un fichier" title="Joindre une image ou un PDF"
             onClick={() => picker.current?.click()}>{clipIcon}</button>
           <CaptureMenu tabId={tab.id} />
+          <WorkflowMenu tab={tab} />
           <button type="button" className="icon-btn" aria-label="Dicter" title="Dicter (⇧⌘D)"
             onMouseDown={(e) => e.preventDefault()} onClick={dictate}>{micIcon}</button>
           <input ref={picker} type="file" multiple hidden accept={ACCEPTED_TYPES} data-testid="attach-input"

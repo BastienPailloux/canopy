@@ -12,7 +12,15 @@ export interface SentDocument { name: string }
 export interface SentRecording { durationMs: number; frames: UserImage[] }
 
 export type TranscriptItem =
-  | { kind: 'user'; text: string; images: UserImage[]; recordings?: SentRecording[]; documents?: SentDocument[] }
+  | {
+    kind: 'user'
+    text: string
+    images: UserImage[]
+    recordings?: SentRecording[]
+    documents?: SentDocument[]
+    /** Sent by this workflow: the bubble shows its name, the prompt folded. */
+    workflow?: string
+  }
   | { kind: 'assistant'; text: string; streaming: boolean }
   | {
     kind: 'tool'
@@ -250,13 +258,16 @@ export function reduceTranscript(state: Transcript, msg: SDKMessage | SessionMes
 }
 
 /** The stream does not echo what is sent, so the composer adds it. */
-export function addUser(t: Transcript, content: UserContent): Transcript {
+export function addUser(t: Transcript, content: UserContent, workflow?: string): Transcript {
   const documents = (content.documents ?? []).map((d) => ({ name: d.name }))
   const recordings = (content.recordings ?? []).map((r) => ({
     durationMs: r.durationMs,
     frames: r.frames.map((f) => ({ mediaType: 'image/jpeg', base64: f.base64 }))
   }))
-  return append(t, { kind: 'user', text: content.text, images: content.images ?? [], ...(recordings.length ? { recordings } : {}), ...(documents.length ? { documents } : {}) })
+  return append(t, {
+    kind: 'user', text: content.text, images: content.images ?? [],
+    ...(recordings.length ? { recordings } : {}), ...(documents.length ? { documents } : {}), ...(workflow ? { workflow } : {})
+  })
 }
 
 export function addNotice(t: Transcript, text: string): Transcript {
