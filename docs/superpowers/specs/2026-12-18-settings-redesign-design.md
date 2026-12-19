@@ -54,7 +54,7 @@ Enregistrement : bouton par page (retenu par l'utilisateur) plutôt qu'enregistr
 - Maquette A, groupes et pages ci-dessus.
 - Bouton « Enregistrer » par page, confirmation en quittant avec des modifications.
 - Préremplissage depuis `.canopy/config.json` avec bandeau.
-- IPC `launchConfig(cwd)` renvoie `{ saved: CanopyConfig | null; file: CanopyConfig | null; fileError: string | null }` (type déclaré dans `src/shared/api.ts`). Seul appelant : `LaunchSettings`.
+- IPC `launchConfig(cwd)` renvoie `{ saved: CanopyConfig | null; file: CanopyConfig | null; fileError: string | null; fileTrusted: boolean }` (`fileTrusted` : ce fichier exact a été approuvé ; sinon un avertissement accompagne ses commandes, ajouté après la revue de sécurité) (type déclaré dans `src/shared/api.ts`). Seul appelant : `LaunchSettings`.
 
 ## Décisions prises lors de la relecture (mon choix)
 

@@ -40,7 +40,7 @@
 - Test: `tests/main/terminal/launchConfig.test.ts`
 
 **Interfaces:**
-- Produces (`src/shared/api.ts`): `export interface LaunchSettingsState { saved: CanopyConfig | null; file: CanopyConfig | null; fileError: string | null }` ; `CanopyApi.launchConfig(cwd: string): Promise<LaunchSettingsState>` (JSDoc mise à jour).
+- Produces (`src/shared/api.ts`): `export interface LaunchSettingsState { saved: CanopyConfig | null; file: CanopyConfig | null; fileError: string | null; fileTrusted: boolean }` ; `CanopyApi.launchConfig(cwd: string): Promise<LaunchSettingsState>` (JSDoc mise à jour).
 - Produces (`launchConfig.ts`): `export async function readLaunchSettings(store: AppStore, cwd: string): Promise<LaunchSettingsState>`.
 
 - [ ] **Step 1: Tests qui échouent** dans `launchConfig.test.ts` (helpers `writeFileConfig`, `SETTINGS` existants) :
