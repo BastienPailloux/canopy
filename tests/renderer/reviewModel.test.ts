@@ -75,7 +75,7 @@ describe('labels', () => {
 })
 
 describe('screenState', () => {
-  const q = (over: Partial<ReviewQueue> = {}): ReviewQueue => ({ items: [item()], fetchedAt: '2026-12-19T10:00:00Z', unavailable: false, error: null, ...over })
+  const q = (over: Partial<ReviewQueue> = {}): ReviewQueue => ({ items: [item()], fetchedAt: '2026-12-19T10:00:00Z', unavailable: false, error: null, done: [], ...over })
 
   it('loads until main answers, unless asking failed', () => {
     expect(screenState(null, null, 0)).toBe('loading')

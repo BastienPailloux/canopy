@@ -42,6 +42,8 @@ export interface ReviewQueue {
   unavailable: boolean
   /** What the last refresh failed with; null when it worked. */
   error: string | null
+  /** Review worktrees whose review is over, offered for cleanup. Kept from the last read when a refresh fails. */
+  done: ReviewDone[]
 }
 
 /** A worktree « Tester » created for a PR under review: what its cleanup needs once the review is over. */
@@ -56,6 +58,15 @@ export interface ReviewMark {
   /** Its local branch: `pr/<n>-…` for a fork. */
   branch: string
   fork: boolean
+}
+
+/** Why a review is over: the PR was merged, closed, or left the queue while open (my review sent). */
+export type ReviewDoneReason = 'merged' | 'closed' | 'reviewed'
+
+/** A review worktree whose review is over. */
+export interface ReviewDone extends ReviewMark {
+  path: string
+  reason: ReviewDoneReason
 }
 
 /** Shown instead of the list when gh is missing or logged out. */

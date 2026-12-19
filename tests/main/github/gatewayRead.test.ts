@@ -183,3 +183,23 @@ test('prHead rejects an answer it cannot read, or for another PR', async () => {
   await expect(ghGateway(one({ url: 'https://github.com/acme/web/pull/13' })).prHead('/repo', 12)).rejects.toThrow()
   await expect(ghGateway(one({ url: 'https://evil.com/acme/web/pull/12' })).prHead('/repo', 12)).rejects.toThrow()
 })
+
+test('prState asks the PR of the named repo, draft included', async () => {
+  const one = (o: object) => runner([[['pr', 'view'], JSON.stringify({ number: 12, state: 'OPEN', isDraft: false, ...o })]])
+  const { run, calls } = one({ state: 'MERGED' })
+  expect(await ghGateway(run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).toBe('merged')
+  expect(calls).toEqual([{ args: ['pr', 'view', '12', '--repo', 'acme/web', '--json', 'number,state,isDraft'], cwd: '/repo', input: undefined }])
+  expect(await ghGateway(one({ state: 'CLOSED' }).run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).toBe('closed')
+  expect(await ghGateway(one({}).run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).toBe('open')
+  expect(await ghGateway(one({ isDraft: true }).run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).toBe('draft')
+})
+
+test('prState refuses a repo name gh could take for a flag, and an answer it cannot read', async () => {
+  const { run, calls } = runner([[['pr', 'view'], JSON.stringify({ number: 12, state: 'WEIRD', isDraft: false })]])
+  await expect(ghGateway(run).prState('/repo', { owner: '-R', name: 'web' }, 12)).rejects.toThrow()
+  await expect(ghGateway(run).prState('/repo', { owner: 'acme', name: 'a/b' }, 12)).rejects.toThrow()
+  expect(calls).toEqual([])
+  await expect(ghGateway(run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).rejects.toThrow()
+  const other = runner([[['pr', 'view'], JSON.stringify({ number: 13, state: 'OPEN', isDraft: false })]]).run
+  await expect(ghGateway(other).prState('/repo', { owner: 'acme', name: 'web' }, 12)).rejects.toThrow()
+})

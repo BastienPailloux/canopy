@@ -22,7 +22,7 @@ import { isAncestor, resolveCompareRef } from './git/refs'
 import { cachedBaseRef, cachedWorktrees, clearSharedReads, Coalescer, setBaseOverride, TtlCache } from './git/sharedReads'
 import { worktreeStats } from './git/diff'
 import { OrphanTracker, removeAndStop, type LiveProcesses } from './worktreeLife'
-import { createWorktree, ignoredWork, mainWorktreeRoot, removalRisks, removeWorktree } from './git/worktrees'
+import { createWorktree, ignoredWork, listWorktrees, mainWorktreeRoot, removalRisks, removeWorktree } from './git/worktrees'
 import { currentBranch, dirtyCount, hasSetAsideChanges, switchableBranches, switchBranch } from './git/switchBranch'
 import { parseUnsaved, type UnsavedCounts } from './quit'
 import { parseStash, takeStash } from './update/stash'
@@ -31,6 +31,7 @@ import type { PrGateway } from './github/gateway'
 import { registerPrIpc } from './github/prIpc'
 import { localRepos, type LocalRepo } from './github/remotes'
 import { createReviewQueue, type ReviewQueueService } from './github/reviewQueue'
+import { finishedReviews } from './github/reviewCleanup'
 import { listDepsRepos } from './deps/depsIpc'
 import { createAutoMergeWatch } from './github/autoMergeWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './github/cleanup'
@@ -199,7 +200,14 @@ export function registerIpc(
     localRepos: () => openRepos.get(JSON.stringify(store.recentRepos), async () =>
       localRepos((await listDepsRepos(store.recentRepos)).flatMap((e) => e.repos ?? []))),
     broadcast, focused: () => BrowserWindow.getFocusedWindow() !== null, now: () => new Date(),
-    setInterval: (fn, ms) => setInterval(fn, ms)
+    setInterval: (fn, ms) => setInterval(fn, ms),
+    done: (prs) => finishedReviews({
+      marks: store.reviewWorktrees(), queue: prs,
+      prState: (m) => prGateway.prState(m.root, m, m.number),
+      // Not the cached list: a worktree just removed must not come back.
+      listed: async (root) => (await listWorktrees(root)).map((w) => w.path),
+      forget: (p) => store.setReviewWorktree(p, null)
+    })
   })
   reviewQueue.start()
   registerPrIpc({

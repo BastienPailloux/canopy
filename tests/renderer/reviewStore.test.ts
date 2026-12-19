@@ -20,7 +20,7 @@ const item = (over: Partial<ReviewQueueItem> = {}): ReviewQueueItem => ({
   author: { login: 'camille', bot: false }, head: 'feat/gtin', headRepo: { owner: 'acme', name: 'passports' }, fork: false,
   draft: false, updatedAt: '2026-12-18T09:00:00Z', checks: 'success', reasons: ['review'], outsider: false, repo: '/r', ...over
 })
-const queue = (items: ReviewQueueItem[], fetchedAt = '2026-12-19T10:00:00Z'): ReviewQueue => ({ items, fetchedAt, unavailable: false, error: null })
+const queue = (items: ReviewQueueItem[], fetchedAt = '2026-12-19T10:00:00Z'): ReviewQueue => ({ items, fetchedAt, unavailable: false, error: null, done: [] })
 const wt = (path: string, branch: string | null, isMain = false): Worktree => ({ path, branch, head: 'abc', isMain })
 const workspace = (root: string, repo: string, worktrees: Worktree[]): Workspace => ({
   root, truncated: false, failed: [],

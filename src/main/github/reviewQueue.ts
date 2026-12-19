@@ -1,4 +1,4 @@
-import { GH_LOGIN_HINT, type ReviewQueue, type ReviewQueuePr } from '../../shared/reviewQueue'
+import { GH_LOGIN_HINT, type ReviewDone, type ReviewQueue, type ReviewQueuePr } from '../../shared/reviewQueue'
 import { isGhUnavailable } from './gateway'
 import { attachRepos, type LocalRepo } from './remotes'
 
@@ -13,6 +13,8 @@ export interface ReviewQueueDeps {
   /** Whether a Canopy window has the focus: in the background, nobody looks at the list. */
   focused: () => boolean
   now: () => Date
+  /** The review worktrees whose review is over, given the PRs still waiting. */
+  done?: (prs: ReviewQueuePr[]) => Promise<ReviewDone[]>
 }
 
 export interface ReviewQueueService {
@@ -26,11 +28,11 @@ export interface ReviewQueueService {
 
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 /** What the renderer would see change: the read time alone is not news. */
-const contentOf = (q: ReviewQueue): string => JSON.stringify([q.items, q.unavailable, q.error])
+const contentOf = (q: ReviewQueue): string => JSON.stringify([q.items, q.unavailable, q.error, q.done])
 
 /** The PRs waiting for the viewer, kept in memory; each change goes out as `pr:reviewQueueChanged`. */
 export function createReviewQueue(d: ReviewQueueDeps): ReviewQueueService {
-  let queue: ReviewQueue = { items: [], fetchedAt: null, unavailable: false, error: null }
+  let queue: ReviewQueue = { items: [], fetchedAt: null, unavailable: false, error: null, done: [] }
   let running: Promise<ReviewQueue> | null = null
   let again: Promise<ReviewQueue> | null = null
 
@@ -39,9 +41,11 @@ export function createReviewQueue(d: ReviewQueueDeps): ReviewQueueService {
       const prs = await d.fetch()
       // Unreadable remotes only cost the « open » mark: the list itself is GitHub's.
       const locals = await d.localRepos().catch((): LocalRepo[] => [])
-      return { items: attachRepos(prs, locals), fetchedAt: d.now().toISOString(), unavailable: false, error: null }
+      // Not computable this time: the last ones are still the best guess.
+      const done = d.done ? await d.done(prs).catch(() => queue.done) : []
+      return { items: attachRepos(prs, locals), fetchedAt: d.now().toISOString(), unavailable: false, error: null, done }
     } catch (e) {
-      if (isGhUnavailable(e)) return { ...queue, items: [], unavailable: true, error: GH_LOGIN_HINT }
+      if (isGhUnavailable(e)) return { ...queue, items: [], unavailable: true, error: GH_LOGIN_HINT, done: [] }
       // Offline, GitHub down: the last list is still the best guess.
       return { ...queue, unavailable: false, error: messageOf(e) }
     }
