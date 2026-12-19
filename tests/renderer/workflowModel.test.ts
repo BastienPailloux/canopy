@@ -50,6 +50,8 @@ describe('prompt completion', () => {
     expect(findPromptTrigger('a\n/re', 5)).toEqual({ kind: 'command', query: 're', start: 2 })
     expect(findPromptTrigger('src/re', 6)).toBeNull()
     expect(findPromptTrigger('Lance `/pr', 10)).toEqual({ kind: 'command', query: 'pr', start: 7 })
+    // The same delimiters as the scan of the cited commands: what is completed is also checked.
+    for (const open of ['(', '«', '"', "'"]) expect(findPromptTrigger(`a ${open}/pr`, 6)).toEqual({ kind: 'command', query: 'pr', start: 3 })
   })
 
   it('a {variable} being typed', () => {
@@ -66,6 +68,7 @@ describe('prompt completion', () => {
 
   it('a command gets a space after it, a variable eats the brace already typed', () => {
     expect(applyPromptCompletion('Lance /pr', 9, { kind: 'command', query: 'pr', start: 6 }, '/prdesc')).toEqual({ text: 'Lance /prdesc ', caret: 14 })
+    expect(applyPromptCompletion('Lance /pr contre', 9, { kind: 'command', query: 'pr', start: 6 }, '/prdesc')).toEqual({ text: 'Lance /prdesc contre', caret: 13 })
     expect(applyPromptCompletion('Sur {br}.', 7, { kind: 'variable', query: 'br', start: 4 }, '{branch}')).toEqual({ text: 'Sur {branch}.', caret: 12 })
     expect(applyPromptCompletion('Sur {br', 7, { kind: 'variable', query: 'br', start: 4 }, '{branch}')).toEqual({ text: 'Sur {branch}', caret: 12 })
   })

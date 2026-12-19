@@ -43,7 +43,8 @@ export interface PromptTrigger {
 /** The `/command` or `{variable}` being typed at the caret. Unlike the composer, a command may come anywhere in a prompt. */
 export function findPromptTrigger(text: string, caret: number): PromptTrigger | null {
   const before = text.slice(0, caret)
-  const command = /(?:^|[\s`])\/([\w:-]*)$/.exec(before)
+  // The delimiters of `promptCommands`: a command completed here is one the warnings check.
+  const command = /(?:^|[\s(«"'`])\/([\w:-]*)$/.exec(before)
   if (command) return { kind: 'command', query: command[1], start: caret - command[1].length - 1 }
   const variable = /\{(\w*)$/.exec(before)
   if (variable) return { kind: 'variable', query: variable[1], start: caret - variable[1].length - 1 }
@@ -76,7 +77,8 @@ export function applyPromptCompletion(text: string, caret: number, t: PromptTrig
     return { text: text.slice(0, t.start) + value + rest, caret: t.start + value.length }
   }
   const inserted = /^\s/.test(rest) ? value : `${value} `
-  return { text: text.slice(0, t.start) + inserted + rest, caret: t.start + value.length + 1 }
+  // Right after the command when a space was already there, else after the one added.
+  return { text: text.slice(0, t.start) + inserted + rest, caret: t.start + inserted.length }
 }
 
 /**
