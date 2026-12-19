@@ -4,6 +4,7 @@ import type { CanopyConfig } from '../shared/api'
 import type { LinearLink } from '../shared/linear'
 import type { AutoMergeEntry } from '../shared/pr'
 import { EMPTY_GROUPS, readGroups, type WorktreeGroups } from '../shared/worktreeGroups'
+import { DEFAULT_WORKFLOWS, MAX_WORKFLOWS, parseWorkflow, readWorkflows, type Workflow } from '../shared/workflows'
 import { validateConfig } from './terminal/config'
 
 const MAX_RECENT = 10
@@ -50,6 +51,8 @@ interface State {
   lastEntries: Record<string, string>
   /** User-made sidebar groups of worktrees, by folder. Folders without groups have no key. */
   worktreeGroups: Record<string, WorktreeGroups>
+  /** Workflows of the settings, in the user's order. Typed by the user: launching one needs no approval. */
+  workflows: Workflow[]
   prefs: Record<string, unknown>
   /** PATH of the last login shell env that resolved, to start with while the next one resolves. */
   loginPath?: string
@@ -62,9 +65,15 @@ interface State {
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
+const copyWorkflow = (w: Workflow): Workflow =>
+  ({ ...w, scope: w.scope.kind === 'all' ? { kind: 'all' } : { kind: 'repos', roots: [...w.scope.roots] } })
+
 /** Validates each field on its own: a bad field resets to its default, the rest is kept. */
 function sanitize(raw: unknown): State {
-  const state: State = { recentRepos: [], approvedConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, tabMerges: {}, launchConfigs: {}, lastEntries: {}, worktreeGroups: {}, prefs: {} }
+  const state: State = { recentRepos: [], approvedConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, tabMerges: {}, launchConfigs: {}, lastEntries: {}, worktreeGroups: {}, workflows: [], prefs: {} }
+  // A file without the key (first launch) gets the defaults; an empty list is the user's choice and stays empty.
+  // Not written now: the next save does. Until then each launch seeds the same, its id being fixed.
+  state.workflows = isRecord(raw) && Array.isArray(raw.workflows) ? readWorkflows(raw.workflows) : DEFAULT_WORKFLOWS.map(copyWorkflow)
   if (!isRecord(raw)) return state
   if (Array.isArray(raw.recentRepos)) {
     state.recentRepos = [...new Set(raw.recentRepos.filter((r): r is string => typeof r === 'string'))].slice(0, MAX_RECENT)
@@ -354,6 +363,37 @@ export class AppStore {
     const kept = Object.entries(this.state.worktreeGroups).filter(([f]) => f !== folder && this.state.recentRepos.includes(f))
     this.state.worktreeGroups = Object.fromEntries(kept)
     if (groups.groups.length > 0) this.state.worktreeGroups[folder] = groups
+    this.save()
+  }
+
+  workflows(): Workflow[] {
+    return this.state.workflows.map(copyWorkflow)
+  }
+
+  /** Validates `raw` (throws a readable message), then replaces the workflow with its id or adds it last. */
+  saveWorkflow(raw: unknown): void {
+    const w = parseWorkflow(raw)
+    const i = this.state.workflows.findIndex((x) => x.id === w.id)
+    if (i >= 0) this.state.workflows[i] = w
+    else if (this.state.workflows.length >= MAX_WORKFLOWS) throw new Error(`Pas plus de ${MAX_WORKFLOWS} workflows.`)
+    else this.state.workflows.push(w)
+    this.save()
+  }
+
+  deleteWorkflow(id: string): void {
+    const kept = this.state.workflows.filter((w) => w.id !== id)
+    if (kept.length === this.state.workflows.length) return
+    this.state.workflows = kept
+    this.save()
+  }
+
+  /** `ids` must list every workflow once: an order built on a stale list is refused rather than lose one. */
+  reorderWorkflows(ids: string[]): void {
+    const byId = new Map(this.state.workflows.map((w) => [w.id, w]))
+    if (ids.length !== byId.size || new Set(ids).size !== ids.length || !ids.every((id) => byId.has(id))) {
+      throw new Error('Ordre des workflows invalide')
+    }
+    this.state.workflows = ids.map((id) => byId.get(id) as Workflow)
     this.save()
   }
 

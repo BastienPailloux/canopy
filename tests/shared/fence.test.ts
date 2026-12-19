@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { askMessage } from '../../src/renderer/code/askMessage'
-import { fenceFor } from '../../src/renderer/fence'
+import { fenceFor } from '../../src/shared/fence'
 import { formatLogs } from '../../src/renderer/terminal/logs'
 
 const many = '` '.repeat(300_000)

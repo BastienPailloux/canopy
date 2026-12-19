@@ -470,3 +470,71 @@ describe('AppStore worktree groups', () => {
     expect(store.worktreeGroups('/ws').groups).toHaveLength(1)
   })
 })
+
+describe('AppStore workflows', () => {
+  const wf = (id: string, over: Record<string, unknown> = {}) => ({
+    id, name: `W ${id}`, prompt: 'Sur {branch}', target: 'current', mode: 'session', scope: { kind: 'all' }, ...over
+  })
+
+  it('seeds « Finaliser le ticket » when the file has no workflows', () => {
+    expect(new AppStore(file).workflows().map((w) => w.name)).toEqual(['Finaliser le ticket'])
+  })
+
+  it('does not seed again once the user deleted every workflow', () => {
+    const a = new AppStore(file)
+    for (const w of a.workflows()) a.deleteWorkflow(w.id)
+    expect(new AppStore(file).workflows()).toEqual([])
+  })
+
+  it('loads the valid workflows of a file holding a corrupt one', async () => {
+    await writeFile(file, JSON.stringify({ workflows: [wf('a'), { id: 'b', prompt: 3 }, wf('c', { prompt: '{nope}' }), wf('d')] }))
+    expect(new AppStore(file).workflows().map((w) => w.id)).toEqual(['a', 'd'])
+  })
+
+  it('adds, then updates in place, a saved workflow', () => {
+    const s = new AppStore(file)
+    s.saveWorkflow(wf('x'))
+    s.saveWorkflow(wf('x', { name: 'Renommé' }))
+    expect(new AppStore(file).workflows().map((w) => [w.id, w.name])).toEqual([['finalize-ticket', 'Finaliser le ticket'], ['x', 'Renommé']])
+  })
+
+  it('refuses an invalid workflow and keeps the list', () => {
+    const s = new AppStore(file)
+    expect(() => s.saveWorkflow(wf('x', { prompt: 'Sur {branche}' }))).toThrow('Variable inconnue : {branche}')
+    expect(s.workflows().map((w) => w.id)).toEqual(['finalize-ticket'])
+  })
+
+  it('refuses a new workflow past the cap', async () => {
+    await writeFile(file, JSON.stringify({ workflows: Array.from({ length: 100 }, (_, i) => wf(`w${i}`)) }))
+    const s = new AppStore(file)
+    expect(() => s.saveWorkflow(wf('extra'))).toThrow('100')
+    s.saveWorkflow(wf('w0', { name: 'Encore possible' }))
+    expect(s.workflows()[0].name).toBe('Encore possible')
+  })
+
+  it('reorders by a permutation of the ids', () => {
+    const s = new AppStore(file)
+    s.saveWorkflow(wf('x'))
+    s.reorderWorkflows(['x', 'finalize-ticket'])
+    expect(new AppStore(file).workflows().map((w) => w.id)).toEqual(['x', 'finalize-ticket'])
+  })
+
+  it.each([[['x']], [['x', 'x']], [['x', 'finalize-ticket', 'y']], [['x', 'y']]])('refuses the order %j', (ids) => {
+    const s = new AppStore(file)
+    s.saveWorkflow(wf('x'))
+    expect(() => s.reorderWorkflows(ids)).toThrow('Ordre des workflows invalide')
+    expect(s.workflows().map((w) => w.id)).toEqual(['finalize-ticket', 'x'])
+  })
+
+  it('ignores the deletion of an unknown id', () => {
+    const s = new AppStore(file)
+    s.deleteWorkflow('nope')
+    expect(s.workflows()).toHaveLength(1)
+  })
+
+  it('returns copies: the caller cannot change the store', () => {
+    const s = new AppStore(file)
+    s.workflows()[0].name = 'Changé'
+    expect(s.workflows()[0].name).toBe('Finaliser le ticket')
+  })
+})
