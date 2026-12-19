@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { tabCounts } from '../pr/mergeModel'
 import { usePr } from '../pr/prStore'
 import { useDeps } from '../deps/depsStore'
@@ -40,7 +39,8 @@ export function Header(): React.JSX.Element {
   const hasPr = usePr((s) => s.summary !== null)
   const threads = usePr((s) => (s.detail ? tabCounts(s.detail).openThreads : 0))
   const critical = useDeps((s) => s.report?.entries.filter((e) => e.level === 'critical').length ?? 0)
-  const [settings, setSettings] = useState(false)
+  const settings = useApp((s) => s.settings)
+  const openSettings = useApp((s) => s.openSettings)
   return (
     <header className="header">
       <span className="brand">
@@ -58,8 +58,8 @@ export function Header(): React.JSX.Element {
           </button>
         ))}
       </nav>
-      <button className="ctl settings-btn" onClick={() => setSettings(true)}>Réglages</button>
-      {settings && <Settings onClose={() => setSettings(false)} />}
+      <button className="ctl settings-btn" onClick={() => openSettings('account')}>Réglages</button>
+      {settings && <Settings initial={settings} onClose={() => openSettings(null)} />}
     </header>
   )
 }

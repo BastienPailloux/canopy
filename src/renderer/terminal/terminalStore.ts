@@ -93,13 +93,18 @@ export function closeTerminal(id: string): void {
   })
 }
 
+/** The user declined to trust the config: nothing ran. */
+class TrustRefused extends Error {
+  constructor() { super("Dépôt non approuvé : rien n'a été lancé.") }
+}
+
 /** Scripts only run for an approved config: main refuses otherwise, and the usual dialog asks. */
 async function withTrust<T>(cwd: string, call: () => Promise<T>): Promise<T> {
   try {
     return await call()
   } catch (e) {
     if (!isRepoNotTrusted(e)) throw e
-    if (!(await confirmTrust(cwd))) throw new Error("Dépôt non approuvé : rien n'a été lancé.")
+    if (!(await confirmTrust(cwd))) throw new TrustRefused()
     return call()
   }
 }
@@ -135,29 +140,80 @@ function exitCodeOf(id: string): Promise<number | null> {
   })
 }
 
+/** Runs the setup and waits for it. Null: none declared; `failed`: why the services must not start (no final period). */
+async function setupStep(cwd: string): Promise<{ id: string; failed: string | null } | null> {
+  const setup = await withTrust(cwd, () => window.canopy.runSetup(cwd))
+  if (!setup) return null
+  await upsert([setup])
+  const code = await exitCodeOf(setup.id)
+  if (code === null) return { id: setup.id, failed: 'Le setup a été fermé' }
+  return { id: setup.id, failed: code === 0 ? null : `Le setup a échoué (code ${code})` }
+}
+
 /** « Tester la PR »: the setup commands, then, if they succeeded, the services. */
 export async function testPR(cwd: string): Promise<void> {
   setTerminalsOpen(true)
   setNotice(cwd, null)
   try {
-    const setup = await withTrust(cwd, () => window.canopy.runSetup(cwd))
-    if (setup) {
-      await upsert([setup])
-      const code = await exitCodeOf(setup.id)
-      if (code === null) {
-        setNotice(cwd, 'Le setup a été fermé : les services ne sont pas lancés.')
-        return
-      }
-      if (code !== 0) {
-        setNotice(cwd, `Le setup a échoué (code ${code}) : les services ne sont pas lancés.`)
-        return
-      }
+    const setup = await setupStep(cwd)
+    if (setup?.failed) {
+      setNotice(cwd, `${setup.failed} : les services ne sont pas lancés.`)
+      return
     }
     const services = await withTrust(cwd, () => window.canopy.runServices(cwd))
     if (services.length > 0) await upsert(services)
     else if (!setup) setNotice(cwd, 'Rien à lancer : déclare un setup ou un service dans Réglages → Tester la PR, ou dans .canopy/config.json.')
   } catch (e) {
     setNotice(cwd, errorText(e))
+  }
+}
+
+/** A step of « Tester » from the review queue, once the PR is in its worktree. */
+export type PrTestStep = 'installing' | 'starting'
+
+export type PrTestOutcome =
+  /** The services run, the first one (if any) answering on its port. */
+  | { kind: 'ready'; services: TerminalInfo[] }
+  /** No setup and no service declared. */
+  | { kind: 'nothing' }
+  /** The config was not approved, and the user said no: nothing ran. */
+  | { kind: 'refused' }
+  /** Stopped at `step`; `terminal` shows why when there is one. Nothing is removed. */
+  | { kind: 'failed'; step: PrTestStep; message: string; terminal: string | null }
+
+const FAILURES = {
+  exited: (s: TerminalInfo) => `Le service « ${s.label} » s’est arrêté avant de répondre sur le port ${s.port}.`,
+  timeout: (s: TerminalInfo) => `Le service « ${s.label} » ne répond pas sur le port ${s.port}.`,
+  taken: (s: TerminalInfo) => `Le port ${s.port} est déjà utilisé par un autre processus : « ${s.label} » n’a pas pu le prendre.`
+}
+
+/**
+ * « Tester » from the review queue: the setup, then the services, waiting until the first one answers. A PR already
+ * launched (a service still running) skips the setup, unless `fresh` (the fetch brought new code, maybe new
+ * dependencies), and only starts the services that stopped.
+ */
+export async function runPrTest(cwd: string, o: { onStep: (step: PrTestStep) => void; fresh?: boolean }): Promise<PrTestOutcome> {
+  let step: PrTestStep = 'installing'
+  try {
+    const launched = (await window.canopy.listTerminals(cwd)).some((t) => t.kind === 'service' && t.running)
+    let setup: Awaited<ReturnType<typeof setupStep>> = null
+    if (!launched || o.fresh) {
+      o.onStep(step)
+      setup = await setupStep(cwd)
+      if (setup?.failed) return { kind: 'failed', step, message: `${setup.failed}.`, terminal: setup.id }
+    }
+    step = 'starting'
+    o.onStep(step)
+    const services = await withTrust(cwd, () => window.canopy.resumeServices(cwd))
+    if (services.length === 0) return setup || launched ? { kind: 'ready', services } : { kind: 'nothing' }
+    await upsert(services)
+    const first = services[0]
+    const ready = await window.canopy.waitService(first.id)
+    if (ready !== 'listening') return { kind: 'failed', step, message: FAILURES[ready](first), terminal: first.id }
+    return { kind: 'ready', services }
+  } catch (e) {
+    if (e instanceof TrustRefused) return { kind: 'refused' }
+    return { kind: 'failed', step, message: errorText(e), terminal: null }
   }
 }
 

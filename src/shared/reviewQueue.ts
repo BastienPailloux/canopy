@@ -22,6 +22,8 @@ export interface ReviewQueuePr {
   /** The head commit's check rollup; null without checks. */
   checks: CheckOutcome | null
   reasons: ReviewReason[]
+  /** The author is not an owner, member or collaborator of the base repo (or GitHub did not say): testing runs a stranger's code. */
+  outsider: boolean
 }
 
 /** A queued PR with the repo open in Canopy it belongs to. */

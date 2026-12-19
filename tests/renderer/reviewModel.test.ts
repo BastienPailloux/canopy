@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { checksText, filterQueue, localWorktree, reasonText, rowActions, screenState, NOT_OPEN_HINT } from '../../src/renderer/pr/reviewModel'
+import { checksText, filterQueue, isTesting, localWorktree, needsWarning, outsiderWarning, reasonText, rowActions, screenState, testKey, testStatus, updateNote, NOT_OPEN_HINT, type TestState } from '../../src/renderer/pr/reviewModel'
 import type { ReviewQueue, ReviewQueueItem } from '../../src/shared/reviewQueue'
 import type { Worktree } from '../../src/shared/types'
 
 const item = (over: Partial<ReviewQueueItem> = {}): ReviewQueueItem => ({
   owner: 'acme', name: 'passports', number: 87, title: 'feat: gtin', url: 'https://github.com/acme/passports/pull/87',
   author: { login: 'camille', bot: false }, head: 'feat/gtin', headRepo: { owner: 'acme', name: 'passports' }, fork: false,
-  draft: false, updatedAt: '2026-12-18T09:00:00Z', checks: 'success', reasons: ['review'], repo: '/r', ...over
+  draft: false, updatedAt: '2026-12-18T09:00:00Z', checks: 'success', reasons: ['review'], outsider: false, repo: '/r', ...over
 })
 const wt = (path: string, branch: string | null): Worktree => ({ path, branch, head: 'abc', isMain: false })
 
@@ -98,5 +98,46 @@ describe('screenState', () => {
 
   it('a failed refresh still shows the last list', () => {
     expect(screenState(q({ error: 'hors ligne' }), null, 1)).toBe('list')
+  })
+})
+
+describe('test progress', () => {
+  it('says each step of « Tester », and where it failed', () => {
+    expect(testStatus({ stage: 'fetching' })).toBe('Récupération…')
+    expect(testStatus({ stage: 'installing' })).toBe('Installation…')
+    expect(testStatus({ stage: 'starting' })).toBe('Démarrage…')
+    expect(testStatus({ stage: 'ready', url: null, note: null })).toBe('Prêt')
+    expect(testStatus({ stage: 'failed', step: 'fetching', message: 'x' })).toBe('Échec à la récupération')
+    expect(testStatus({ stage: 'failed', step: 'installing', message: 'x' })).toBe("Échec à l'installation")
+    expect(testStatus({ stage: 'failed', step: 'starting', message: 'x' })).toBe('Échec au démarrage')
+    expect(testStatus({ stage: 'unconfigured' })).toBe('Rien à lancer')
+    expect(testStatus({ stage: 'refused' })).toBe('Non approuvé : rien n’a été lancé')
+  })
+
+  it('only a step under way blocks a new « Tester »', () => {
+    expect(['fetching', 'installing', 'starting'].map((stage) => isTesting({ stage } as TestState))).toEqual([true, true, true])
+    expect(isTesting({ stage: 'ready', url: null, note: null })).toBe(false)
+    expect(isTesting({ stage: 'warn' })).toBe(false)
+    expect(isTesting(undefined)).toBe(false)
+  })
+
+  it('a fork or an outsider gets the warning, a teammate does not', () => {
+    expect(needsWarning(item())).toBe(false)
+    expect(needsWarning(item({ fork: true }))).toBe(true)
+    expect(needsWarning(item({ outsider: true }))).toBe(true)
+    expect(outsiderWarning(item({ outsider: true }))).toBe('Ce code vient de camille, hors de ton équipe. Le tester exécute son code sur ta machine, scripts d’installation compris.')
+  })
+
+  it('a worktree left as it was is said, the others are not', () => {
+    expect(updateNote('created')).toBeNull()
+    expect(updateNote('updated')).toBeNull()
+    expect(updateNote('current')).toBeNull()
+    expect(updateNote('dirty')).toBe('Worktree non mis à jour : il a des modifications locales.')
+    expect(updateNote('diverged')).toBe('Worktree non mis à jour : sa branche a divergé de la PR.')
+  })
+
+  it('keys a PR by repo and number, whatever the case', () => {
+    expect(testKey(item())).toBe(testKey(item({ owner: 'Acme', name: 'Passports' })))
+    expect(testKey(item())).not.toBe(testKey(item({ number: 88 })))
   })
 })

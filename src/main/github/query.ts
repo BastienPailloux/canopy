@@ -385,6 +385,7 @@ fragment queuePr on PullRequest {
   updatedAt
   headRefName
   author { __typename login }
+  authorAssociation
   repository { owner { login } name }
   headRepository { owner { login } name }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
@@ -394,6 +395,9 @@ function slug(v: unknown): { owner: string; name: string } {
   const o = obj(v)
   return { owner: str(obj(o.owner), 'login'), name: str(o, 'name') }
 }
+
+/** Who GitHub counts as part of the base repo's team; anyone else (or unknown) gets the outsider warning before a test. */
+const TEAM_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
 
 function queuePr(n: Obj, reason: ReviewReason): ReviewQueuePr {
   const base = slug(n.repository)
@@ -413,6 +417,7 @@ function queuePr(n: Obj, reason: ReviewReason): ReviewQueuePr {
     updatedAt: str(n, 'updatedAt'),
     checks: last ? rollupOutcome(last.statusCheckRollup) : null,
     reasons: [reason],
+    outsider: !(typeof n.authorAssociation === 'string' && TEAM_ASSOCIATIONS.has(n.authorAssociation)),
   }
 }
 

@@ -5,7 +5,7 @@ import { GH_LOGIN_HINT, type ReviewQueuePr } from '../../../src/shared/reviewQue
 const pr = (number: number, reasons: ReviewQueuePr['reasons'] = ['review']): ReviewQueuePr => ({
   owner: 'acme', name: 'passports', number, title: `PR ${number}`, url: `https://github.com/acme/passports/pull/${number}`,
   author: { login: 'camille-r', bot: false }, head: `feat/${number}`, headRepo: { owner: 'acme', name: 'passports' },
-  fork: false, draft: false, updatedAt: '2026-12-18T00:00:00Z', checks: null, reasons,
+  fork: false, draft: false, updatedAt: '2026-12-18T00:00:00Z', checks: null, reasons, outsider: false,
 })
 
 /** A queue over a GitHub answering what `answers` holds at each call; ticks and events recorded. */

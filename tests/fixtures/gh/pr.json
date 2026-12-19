@@ -269,7 +269,8 @@
       "reasons": [
         "review",
         "assigned"
-      ]
+      ],
+      "outsider": false
     },
     {
       "owner": "acme",
@@ -292,7 +293,8 @@
       "checks": null,
       "reasons": [
         "review"
-      ]
+      ],
+      "outsider": true
     }
   ]
 }

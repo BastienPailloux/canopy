@@ -37,7 +37,7 @@ gh pr list --head feat/linear-tickets --state all --limit 1 --json number,state,
 
 ## `review-queue.json`
 
-Réponse **construite à la main** pour `REVIEW_QUEUE_QUERY` (`src/main/github/query.ts`) : la forme a été vérifiée en direct le 2026-12-19 (gh 2.61.0), mais les PR réelles venaient de dépôts privés et n'ont pas été gardées. Dépôts, logins et titres inventés. Elle contient : la PR `acme/passports#87` dans les deux recherches (relecture et assignation), une PR de fork en brouillon sans checks dont le titre contient du HTML, une PR de Dependabot dont le fork a été supprimé (`headRepository: null`) et une PR seulement assignée dont l'auteur est supprimé (`author: null`).
+Réponse **construite à la main** pour `REVIEW_QUEUE_QUERY` (`src/main/github/query.ts`) : la forme a été vérifiée en direct le 2026-12-19 (gh 2.61.0), mais les PR réelles venaient de dépôts privés et n'ont pas été gardées. Dépôts, logins et titres inventés. Elle contient : la PR `acme/passports#87` dans les deux recherches (relecture et assignation), une PR de fork en brouillon sans checks dont le titre contient du HTML, une PR de Dependabot dont le fork a été supprimé (`headRepository: null`) et une PR seulement assignée dont l'auteur est supprimé (`author: null`). Chaque PR porte un `authorAssociation` (`MEMBER` pour #87, des valeurs extérieures pour les autres), ajouté à la main quand la requête l'a demandé.
 
 ```sh
 gh api graphql -f review='is:pr is:open review-requested:@me archived:false' -f assigned='is:pr is:open assignee:@me archived:false' -F query=@review-queue.graphql
