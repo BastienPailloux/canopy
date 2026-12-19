@@ -41,7 +41,7 @@ it('nextWorktree goes to the first from a worktree not in the list, and stays pu
 
 it('view shortcuts switch the screen', () => {
   open()
-  const views = { 'view-sessions': 'sessions', 'view-code': 'code', 'view-tickets': 'tickets', 'view-mockups': 'mockups', 'view-deps': 'deps' } as const
+  const views = { 'view-sessions': 'sessions', 'view-code': 'code', 'view-tickets': 'tickets', 'view-mockups': 'mockups', 'view-deps': 'deps', 'view-review': 'review' } as const
   for (const [id, view] of Object.entries(views)) {
     runShortcut(id as keyof typeof views, deps())
     expect(useApp.getState().view).toBe(view)
@@ -200,8 +200,8 @@ it('⇧⌘H closes the help it opened, and only that dialog', () => {
   expect(useApp.getState().dialog).toBe('new-ticket')
 })
 
-it('only Sessions and Code show the sidebar that holds the new worktree dialog', () => {
-  expect((['sessions', 'code', 'tickets', 'mockups', 'deps'] as const).filter((v) => showsSidebar(v, false))).toEqual(['sessions', 'code'])
+it('only Sessions, Code and À relire show the sidebar that holds the new worktree dialog', () => {
+  expect((['sessions', 'code', 'tickets', 'mockups', 'deps', 'review'] as const).filter((v) => showsSidebar(v, false))).toEqual(['sessions', 'code', 'review'])
 })
 
 it('Code in full screen hides the sidebar, Sessions keeps it', () => {

@@ -5,8 +5,9 @@ import { useModal } from './useModal'
 
 interface Row { keys: string; label: string }
 
-const GROUPS: { title: string; ids: ShortcutId[]; extra?: Row[] }[] = [
-  { title: 'Écrans', ids: ['view-sessions', 'view-code', 'view-tickets', 'view-mockups', 'view-deps', 'code-focus'] },
+/** The help's sections; every shortcut of the menu belongs to one. */
+export const HELP_GROUPS: { title: string; ids: ShortcutId[]; extra?: Row[] }[] = [
+  { title: 'Écrans', ids: ['view-sessions', 'view-code', 'view-tickets', 'view-mockups', 'view-deps', 'view-review', 'code-focus'] },
   { title: 'Worktrees et sessions', ids: ['worktree-next', 'worktree-previous', 'new-worktree', 'new-session'], extra: [{ keys: '⌘W', label: "Fermer l'onglet" }] },
   { title: 'Tickets', ids: ['new-ticket'], extra: [{ keys: '⌘F', label: 'Rechercher un ticket (Tickets)' }] },
   {
@@ -37,7 +38,7 @@ export function ShortcutHelp(): React.JSX.Element {
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close() }}>
       <div ref={dialog} className="dialog shortcut-help" role="dialog" aria-modal="true" aria-label="Raccourcis clavier" tabIndex={-1}>
         <h2>Raccourcis clavier</h2>
-        {GROUPS.map((g) => (
+        {HELP_GROUPS.map((g) => (
           <table key={g.title}>
             <caption>{g.title}</caption>
             <tbody>
