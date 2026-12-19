@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import { parseGroups } from '../shared/worktreeGroups'
+import { MAX_WORKFLOWS } from '../shared/workflows'
 import { startDictation } from './dictation'
 import { applyShortcutContext, parseShortcutContext } from './shortcutMenu'
 import { access } from 'node:fs/promises'
@@ -328,6 +329,27 @@ export function registerIpc(
   ipcMain.handle('workspace:setGroups', (_e, folder: unknown, groups: unknown) => {
     assertPath(folder)
     store.setWorktreeGroups(folder, parseGroups(groups))
+  })
+
+  ipcMain.handle('workflows:list', () => store.workflows())
+
+  ipcMain.handle('workflows:save', (_e, workflow: unknown) => {
+    store.saveWorkflow(workflow)
+    return store.workflows()
+  })
+
+  ipcMain.handle('workflows:delete', (_e, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('Identifiant de workflow invalide')
+    store.deleteWorkflow(id)
+    return store.workflows()
+  })
+
+  ipcMain.handle('workflows:reorder', (_e, ids: unknown) => {
+    if (!Array.isArray(ids) || ids.length > MAX_WORKFLOWS || !ids.every((id): id is string => typeof id === 'string')) {
+      throw new Error('Ordre des workflows invalide')
+    }
+    store.reorderWorkflows(ids)
+    return store.workflows()
   })
 
   ipcMain.handle('repo:setBase', async (_e, repo: unknown, branch: unknown) => {

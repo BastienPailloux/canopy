@@ -7,6 +7,7 @@ import type { DepsReport } from './deps'
 import type { ShortcutContext } from './shortcuts'
 import type { LaunchCandidate, LaunchRequest, LaunchTarget, TemplateFields, TemplateList, Ticket, TicketFields, TicketListEntry, TicketPatch, TicketTemplate } from './tickets'
 import type { WorktreeGroups } from './worktreeGroups'
+import type { Workflow } from './workflows'
 import type { ReleaseNotes, Stash, UpdateState } from './update'
 import type {
   LinearChange, LinearComment, LinearConnection, LinearField, LinearIssue, LinearIssueDetail, LinearLaunchRequest, LinearLink,
@@ -143,6 +144,14 @@ export interface CanopyApi {
   setLastEntry(folder: string, path: string): Promise<void>
   worktreeGroups(folder: string): Promise<WorktreeGroups>
   setWorktreeGroups(folder: string, groups: WorktreeGroups): Promise<void>
+  /** The workflows of the settings, in the user's order. */
+  workflows(): Promise<Workflow[]>
+  /** Adds the workflow, or replaces the one with its id. Rejects with a readable message (unknown variable…) if it is not valid. Resolves the new list. */
+  saveWorkflow(workflow: Workflow): Promise<Workflow[]>
+  /** Resolves the new list. An unknown id changes nothing. */
+  deleteWorkflow(id: string): Promise<Workflow[]>
+  /** `ids` must list every workflow once, else rejects. Resolves the new list. */
+  reorderWorkflows(ids: string[]): Promise<Workflow[]>
   /** Remembers the base branch of a repo, shared by its worktrees; null forgets it. Rejects an unknown branch. */
   setRepoBase(repo: string, branch: string | null): Promise<void>
   /** The remembered base branch of a repo, or null. */
