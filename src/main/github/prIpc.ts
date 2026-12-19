@@ -4,7 +4,7 @@ import type { AppStore } from '../appStore'
 import { clearSharedReads } from '../git/sharedReads'
 import type { AutoMergeWatch } from './autoMergeWatch'
 import type { ReviewQueueService } from './reviewQueue'
-import type { CwdLock } from './mergedWatch'
+import { runExclusive, type CwdLock } from './mergedWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './cleanup'
 import { checkoutPr } from './prCheckout'
 import { isGhUnavailable, type PrGateway } from './gateway'
@@ -227,15 +227,13 @@ export function registerPrIpc(d: PrIpcDeps): void {
   d.handle('pr:cleanup', async (cwd, raw) => {
     assertCwd(cwd)
     const req = parseCleanupRequest(raw)
-    const outcome = await d.lock.tryRun(cwd, async () => {
+    return runExclusive(d.lock, cwd, async () => {
       try {
         return await cleanupAfterMerge(cwd, req, { gateway: d.gateway, store: d.store, trusted: await d.trusted(cwd) })
       } finally {
         clearSharedReads()
       }
     })
-    if (outcome === null) throw new Error('Un nettoyage de ce worktree est déjà en cours')
-    return outcome
   })
   d.handle('pr:deleteLocalBranch', async (repo, branch) => {
     assertCwd(repo)

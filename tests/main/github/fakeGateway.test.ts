@@ -133,4 +133,25 @@ describe('fakeGateway review queue', () => {
     writeFileSync(failFile, '')
     await expect(fakeGateway({ file, failFile }).reviewQueue()).rejects.toThrow('hors ligne')
   })
+
+  it('a merged or closed PR leaves the queue, and prState says where it is', async () => {
+    const g = fakeGateway({ file })
+    const passports = { owner: 'acme', name: 'passports' }
+    expect(await g.prState('/r', passports, 87)).toBe('open')
+    await g.act('/r', 87, { type: 'merge', method: 'squash', subject: 's', body: '', headOid: 'x' })
+    expect(await g.prState('/r', passports, 87)).toBe('merged')
+    expect((await g.reviewQueue()).map((p) => p.number)).toEqual([12])
+  })
+
+  it('closes a queued PR other than the fixture one, by its number', async () => {
+    const f = JSON.parse(readFileSync(file, 'utf8'))
+    f.reviewQueue.push({ ...f.reviewQueue[0], number: 91, title: 'fork', head: 'main', fork: true })
+    const custom = join(tmp(), 'pr.json')
+    writeFileSync(custom, JSON.stringify(f))
+    const g = fakeGateway({ file: custom })
+    await g.act('/r', 91, { type: 'close' })
+    expect(await g.prState('/r', { owner: 'acme', name: 'passports' }, 91)).toBe('closed')
+    expect(await g.prState('/r', { owner: 'acme', name: 'passports' }, 87)).toBe('open')
+    expect((await g.reviewQueue()).map((p) => p.number)).toEqual([87, 12])
+  })
 })

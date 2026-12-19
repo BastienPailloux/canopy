@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { createReviewQueue, type ReviewQueueDeps } from '../../../src/main/github/reviewQueue'
-import { GH_LOGIN_HINT, type ReviewQueuePr } from '../../../src/shared/reviewQueue'
+import { GH_LOGIN_HINT, type ReviewDone, type ReviewQueuePr } from '../../../src/shared/reviewQueue'
 
 const pr = (number: number, reasons: ReviewQueuePr['reasons'] = ['review']): ReviewQueuePr => ({
   owner: 'acme', name: 'passports', number, title: `PR ${number}`, url: `https://github.com/acme/passports/pull/${number}`,
@@ -34,9 +34,9 @@ const loggedOut = (): Error => new Error('GitHub (gh) : To get started with GitH
 
 test('refresh reads GitHub, attaches the open repos and caches the result', async () => {
   const { queue } = setup([[pr(1, ['review', 'assigned'])]])
-  expect(queue.current()).toEqual({ items: [], fetchedAt: null, unavailable: false, error: null })
+  expect(queue.current()).toEqual({ items: [], fetchedAt: null, unavailable: false, error: null, done: [] })
   const q = await queue.refresh()
-  expect(q).toEqual({ items: [{ ...pr(1, ['review', 'assigned']), repo: '/code/passports' }], fetchedAt: '2026-12-19T10:00:00.000Z', unavailable: false, error: null })
+  expect(q).toEqual({ items: [{ ...pr(1, ['review', 'assigned']), repo: '/code/passports' }], fetchedAt: '2026-12-19T10:00:00.000Z', unavailable: false, error: null, done: [] })
   expect(queue.current()).toEqual(q)
 })
 
@@ -61,7 +61,7 @@ test('gh logged out or missing: the login hint instead of the list, no rejection
   for (const e of [loggedOut(), missing]) {
     const { queue } = setup([[pr(1)], e])
     await queue.refresh()
-    expect(await queue.refresh()).toEqual({ items: [], fetchedAt: '2026-12-19T10:00:00.000Z', unavailable: true, error: GH_LOGIN_HINT })
+    expect(await queue.refresh()).toEqual({ items: [], fetchedAt: '2026-12-19T10:00:00.000Z', unavailable: true, error: GH_LOGIN_HINT, done: [] })
   }
 })
 
@@ -113,4 +113,47 @@ test('every 5 minutes, refreshes only while the window has the focus', async () 
   ticks[0]()
   await new Promise((r) => setTimeout(r, 0))
   expect(calls()).toBe(1)
+})
+
+const finished = (number: number): ReviewDone => ({
+  root: '/code/passports', owner: 'acme', name: 'passports', number, title: `PR ${number}`, branch: `feat/${number}`, fork: false,
+  path: `/code/passports/.worktrees/${number}`, reason: 'merged',
+})
+
+test('each read says which review worktrees are done, from the PRs GitHub still lists', async () => {
+  const seen: number[][] = []
+  const { queue, events } = setup([[pr(1), pr(2)], [pr(2)]], {
+    done: async (prs) => { seen.push(prs.map((p) => p.number)); return prs.length === 1 ? [finished(1)] : [] },
+  })
+  await queue.refresh()
+  const q = await queue.refresh()
+  expect(seen).toEqual([[1, 2], [2]])
+  expect(q.done).toEqual([finished(1)])
+  expect(events[1].payload).toEqual(q)
+})
+
+test('a review done is news even when the list is the same', async () => {
+  let answer: ReviewDone[] = []
+  const { queue, events } = setup([[pr(2)]], { done: async () => answer })
+  await queue.refresh()
+  answer = [finished(1)]
+  await queue.refresh()
+  expect(events).toHaveLength(2)
+})
+
+test('a failed read keeps the reviews done; gh logged out empties them', async () => {
+  const { queue } = setup([[pr(2)], new Error('offline'), loggedOut()], { done: async () => [finished(1)] })
+  await queue.refresh()
+  expect((await queue.refresh()).done).toEqual([finished(1)])
+  expect((await queue.refresh()).done).toEqual([])
+})
+
+test('the reviews done failing to compute leaves them as they were', async () => {
+  let fail = false
+  const { queue } = setup([[pr(2)]], { done: async () => { if (fail) throw new Error('boom'); return [finished(1)] } })
+  await queue.refresh()
+  fail = true
+  const q = await queue.refresh()
+  expect(q.done).toEqual([finished(1)])
+  expect(q.error).toBeNull()
 })

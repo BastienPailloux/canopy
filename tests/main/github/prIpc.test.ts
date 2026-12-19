@@ -82,7 +82,7 @@ describe('fixture', () => {
   })
 })
 
-const QUEUE: ReviewQueue = { items: [], fetchedAt: '2026-12-19T10:00:00.000Z', unavailable: false, error: null }
+const QUEUE: ReviewQueue = { items: [], fetchedAt: '2026-12-19T10:00:00.000Z', unavailable: false, error: null, done: [] }
 
 describe('registerPrIpc', () => {
   it('pr:reviewQueue asks GitHub again and returns the queue', async () => {
@@ -108,6 +108,7 @@ describe('registerPrIpc', () => {
     const gateway: PrGateway = {
       find: async (cwd, b) => { calls.push(['find', cwd, b]); if (findError) throw findError; return null },
       view: async () => { throw new Error('x') },
+      prState: async () => 'open',
       options: async () => ({ labels: [], assignable: [], suggested: [] }),
       failedLog: async (cwd, r, j) => { calls.push(['log', cwd, r, j]); return 'l' },
       remoteTip: async () => { throw new Error('x') },

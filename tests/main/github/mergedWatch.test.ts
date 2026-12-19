@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { createCwdLock, createMergedWatch, type MergedWatchDeps } from '../../../src/main/github/mergedWatch'
+import { createCwdLock, createMergedWatch, runExclusive, type MergedWatchDeps } from '../../../src/main/github/mergedWatch'
 import type { BranchPrState } from '../../../src/main/git/pr'
 import type { CleanupOutcome, CleanupRequest, CleanupStep, PrDetail, PrSummary } from '../../../src/shared/pr'
 import type { Worktree } from '../../../src/shared/types'
@@ -301,5 +301,19 @@ describe('createCwdLock', () => {
     await held
     await expect(lock.tryRun('/a', async () => { throw new Error('x') })).rejects.toThrow('x')
     expect(await lock.tryRun('/a', async () => 3)).toBe(3)
+  })
+})
+
+describe('runExclusive', () => {
+  it('runs while nobody holds the worktree, and says so when someone does, running nothing', async () => {
+    const lock = createCwdLock()
+    expect(await runExclusive(lock, '/w', async () => 7)).toBe(7)
+    let release!: () => void
+    const held = lock.tryRun('/w', () => new Promise<void>((ok) => { release = ok }))
+    let ran = false
+    await expect(runExclusive(lock, '/w', async () => { ran = true })).rejects.toThrow('Un nettoyage de ce worktree est déjà en cours')
+    expect(ran).toBe(false)
+    release()
+    await held
   })
 })

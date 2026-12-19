@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import type { ReviewQueueItem } from '../../shared/reviewQueue'
+import type { ReviewDone, ReviewQueueItem } from '../../shared/reviewQueue'
+import { RemoveWorktreeDialog } from '../shell/RemoveWorktreeDialog'
 import { useApp, worktreeLabel } from '../store'
 import { ago } from './mergeModel'
-import { checksText, filterQueue, isTesting, outsiderWarning, reasonText, rowActions, screenState, testKey, testStatus, type TestState } from './reviewModel'
-import { cancelTest, openReviewItem, refreshReview, reviewCount, testReviewItem, useReview, worktreeFor } from './reviewStore'
+import { checksText, doneText, filterQueue, isTesting, outsiderWarning, reasonText, rowActions, screenState, testKey, testStatus, type TestState } from './reviewModel'
+import { cancelTest, cleanReview, openReviewItem, refreshReview, reviewCount, testReviewItem, useReview, worktreeFor } from './reviewStore'
 import './review.css'
 
 const NO_WORKTREE = 'Pas encore de worktree sur cette branche'
@@ -117,6 +118,36 @@ function Row({ item, now }: { item: ReviewQueueItem; now: number }): React.JSX.E
   )
 }
 
+const CLEAN = 'Supprimer le worktree et arrêter ses services'
+
+/** A review worktree whose review is over, with its cleanup; the dialog shows what would be lost first. */
+function DoneRow({ done }: { done: ReviewDone }): React.JSX.Element {
+  const [confirming, setConfirming] = useState(false)
+  const worktree = { path: done.path, branch: done.branch, head: '', isMain: false }
+  return (
+    <li className="review-row" data-testid="review-done" data-number={done.number}>
+      <div className="review-main">
+        <div className="review-title-line">
+          <span className="review-repo mono">{done.owner}/{done.name}</span>
+          <span className="review-number mono">#{done.number}</span>
+          <span className="review-tag" data-testid="review-done-reason">{doneText(done.reason)}</span>
+        </div>
+        <div className="review-title" title={done.title}>{done.title}</div>
+        <div className="review-meta">
+          <span className="review-worktree mono" title={done.path}>{worktreeLabel(worktree)}</span>
+        </div>
+      </div>
+      <div className="review-actions">
+        <button className="pr-btn" onClick={() => setConfirming(true)}>{CLEAN}</button>
+      </div>
+      {confirming && (
+        <RemoveWorktreeDialog repo={done.root} worktree={worktree} title={CLEAN} losesBranch={done.fork}
+          remove={(force) => cleanReview(done, force)} onRemoved={() => setConfirming(false)} onClose={() => setConfirming(false)} />
+      )}
+    </li>
+  )
+}
+
 /** The PRs waiting for my review or assigned to me, in every repo, with their filters. */
 export function ReviewScreen(): React.JSX.Element {
   const queue = useReview((s) => s.queue)
@@ -129,6 +160,7 @@ export function ReviewScreen(): React.JSX.Element {
   const items = queue ? filterQueue(queue.items, { scope, hideDrafts }, repo) : []
   const error = queue?.error ?? ipcError
   const state = screenState(queue, ipcError, items.length)
+  const done = queue?.done ?? []
   return (
     <div className="review-screen" data-testid="review-screen">
       <div className="review-head">
@@ -155,6 +187,12 @@ export function ReviewScreen(): React.JSX.Element {
       {state === 'empty' && <p className="review-empty" data-testid="review-empty">Aucune PR ne t'attend.</p>}
       {state === 'filtered' && <p className="review-empty">Aucune PR pour ces filtres.</p>}
       {state === 'list' && <ul className="review-list">{items.map((i) => <Row key={`${i.owner}/${i.name}#${i.number}`} item={i} now={now} />)}</ul>}
+      {done.length > 0 && (
+        <section className="review-done" aria-label="Relectures terminées">
+          <h3>Relectures terminées</h3>
+          <ul className="review-list">{done.map((d) => <DoneRow key={d.path} done={d} />)}</ul>
+        </section>
+      )}
     </div>
   )
 }

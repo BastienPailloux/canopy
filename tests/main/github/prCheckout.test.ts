@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { checkoutPr } from '../../../src/main/github/prCheckout'
 import type { PrHead } from '../../../src/main/git/prWorktree'
+import type { ReviewMark } from '../../../src/shared/reviewQueue'
 import { createRepo, type TestRepo } from '../../helpers/repo'
 
 const run = promisify(execFile)
@@ -35,13 +36,15 @@ async function setup(): Promise<string> {
 function deps(head: Omit<PrHead, 'repo'> & Partial<Pick<PrHead, 'repo'>>) {
   const bases: [string, string, string | null][] = []
   const recorded: [string, string][] = []
+  const marks = new Map<string, ReviewMark>()
   return {
-    bases, recorded,
+    bases, recorded, marks,
     d: {
       prHead: async (_cwd: string, n: number) => ({ repo: { owner: 'acme', name: 'web' }, ...head, number: n }),
       store: {
         setBranchBase: (root: string, branch: string, base: string | null) => { bases.push([root, branch, base]) },
-        recordBranch: (wt: string, branch: string) => { recorded.push([wt, branch]) }
+        recordBranch: (wt: string, branch: string) => { recorded.push([wt, branch]) },
+        setReviewWorktree: (wt: string, m: ReviewMark | null) => { if (m === null) marks.delete(wt); else marks.set(wt, m) }
       },
       trusted: async () => true
     }
@@ -99,4 +102,20 @@ it('remembers the base repo main when the repo default is my fork main', async (
   const { d, bases } = deps({ number: 5, title: 't', head: 'feat/x', base: 'main', fork: false })
   await checkoutPr(d, repo!.path, 5)
   expect(bases).toEqual([[repo!.path, 'feat/x', 'upstream/main']])
+})
+
+it('marks the worktree it created as opened for review, with what its cleanup needs', async () => {
+  await setup()
+  const { d, marks } = deps({ number: 5, title: 'feat: x', head: 'feat/x', base: 'develop', fork: false })
+  const r = await checkoutPr(d, repo!.path, 5)
+  expect([...marks]).toEqual([[r.worktree.path, { root: repo!.path, owner: 'acme', name: 'web', number: 5, title: 'feat: x', branch: 'feat/x', fork: false }]])
+})
+
+it('never marks a worktree that was already on the PR branch: it may be my own work', async () => {
+  await setup()
+  await git(repo!.path, ['fetch', 'origin', 'feat/x:feat/x'])
+  await git(repo!.path, ['worktree', 'add', join(dirname(repo!.path), 'mine'), 'feat/x'])
+  const { d, marks } = deps({ number: 5, title: 't', head: 'feat/x', base: 'develop', fork: false })
+  await checkoutPr(d, repo!.path, 5)
+  expect(marks.size).toBe(0)
 })
