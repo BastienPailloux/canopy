@@ -261,7 +261,7 @@ void app.whenReady().then(async () => {
     e.preventDefault()
     void quit.request()
   })
-  registerIpc(store, sessions, lsp, terminals, (counts) => { unsaved = counts }, () => openFolders.take(),
+  const { reviewQueue } = registerIpc(store, sessions, lsp, terminals, (counts) => { unsaved = counts }, () => openFolders.take(),
     selectAccountRunner(claudeAuthRunner({ executable: claudeExecutablePath, env: currentEnv }), { isPackaged: app.isPackaged, env: process.env }),
     tickets, mockups, selectPrGateway({ isPackaged: app.isPackaged, env: process.env }),
     () => { void depsHooks?.onRecentReposChanged().catch((e: unknown) => { console.error('deps check of a new repo failed', e) }) })
@@ -288,6 +288,8 @@ void app.whenReady().then(async () => {
   powerMonitor.on('resume', () => { void depsService.checkOverdue() })
   // Back from sleep: the network is likely back too; the refresh resends what failed.
   powerMonitor.on('resume', () => { void linearIpc.refresh().catch((e: unknown) => { console.error('linear refresh failed', e) }) })
+  // Review requests may have come in during sleep.
+  powerMonitor.on('resume', () => { void reviewQueue.refresh() })
   registerScreenCapture(store)
   const stashFile = join(app.getPath('userData'), 'update-stash.json')
   // Only a packaged app can update itself; the hidden test runs must not.

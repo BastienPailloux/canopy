@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { fakeGateway, selectPrGateway } from '../../../src/main/github/fakeGateway'
+import { isGhUnavailable } from '../../../src/main/github/gateway'
 
 const file = join(__dirname, '../../fixtures/gh/pr.json')
 let dir = ''
@@ -85,5 +86,34 @@ describe('selectPrGateway', () => {
     // not called: the real gateway would shell out to gh
     expect(real).not.toBe(fake)
     expect(real.find).not.toBe(fake.find)
+  })
+})
+
+describe('fakeGateway review queue', () => {
+  it('lists the fixture queue, fork included', async () => {
+    const q = await fakeGateway({ file }).reviewQueue()
+    expect(q.map((p) => [`${p.owner}/${p.name}#${p.number}`, p.reasons, p.fork])).toEqual([
+      ['acme/passports#87', ['review', 'assigned'], false],
+      ['acme/docs#12', ['review'], true],
+    ])
+  })
+
+  it('a review sent ends the request: the PR stays only for its assignment', async () => {
+    const g = fakeGateway({ file })
+    await g.act('/r', 87, { type: 'review', event: 'APPROVE', body: '' })
+    expect((await g.reviewQueue()).find((p) => p.number === 87)?.reasons).toEqual(['assigned'])
+  })
+
+  it('reviewQueueUnavailable: rejects as gh logged out', async () => {
+    const f = join(tmp(), 'pr.json')
+    writeFileSync(f, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), reviewQueueUnavailable: true }))
+    const e = await fakeGateway({ file: f }).reviewQueue().catch((x: unknown) => x)
+    expect(isGhUnavailable(e)).toBe(true)
+  })
+
+  it('rejects while the fail file exists', async () => {
+    const failFile = join(tmp(), 'down')
+    writeFileSync(failFile, '')
+    await expect(fakeGateway({ file, failFile }).reviewQueue()).rejects.toThrow('hors ligne')
   })
 })
