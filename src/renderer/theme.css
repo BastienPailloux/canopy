@@ -1207,3 +1207,50 @@ button:disabled {
   width: 72px;
   color: var(--fg-2);
 }
+
+/* Settings → Workflows: the list, then the editor of the one selected and its preview. */
+.workflow-list { padding-bottom: 8px; }
+.workflow-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+}
+.workflow-item + .workflow-item { border-top: 1px solid var(--border); }
+.workflow-item .workflow-name {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--fg-2);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workflow-item .workflow-name:hover:not(:disabled) { background: var(--selected); color: var(--fg); }
+.workflow-item[aria-current='true'] .workflow-name { background: var(--selected); color: var(--fg); font-weight: 500; }
+.workflow-editor { display: flex; flex-direction: column; gap: 14px; }
+.workflow-prompt { position: relative; display: flex; flex-direction: column; }
+.workflow-prompt .suggestions { top: calc(100% + 4px); bottom: auto; left: 0; right: 0; }
+.workflow-scope { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
+.workflow-scope label { display: flex; flex-direction: row; align-items: center; gap: 6px; color: var(--fg-2); }
+.workflow-scope input { width: auto; height: auto; }
+.workflow-scope .workflow-repo { margin-left: 22px; font-family: var(--mono); font-size: 12px; }
+.workflow-warning { margin: 0; color: var(--warn); font-size: 12px; }
+.workflow-preview { padding-bottom: 12px; }
+.workflow-preview pre {
+  max-height: 220px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}

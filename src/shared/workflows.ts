@@ -43,10 +43,12 @@ export const DEFAULT_WORKFLOWS: readonly Workflow[] = [{
   id: 'finalize-ticket',
   name: 'Finaliser le ticket',
   prompt: [
-    'Finalise le ticket {ticket} sur la branche {branch}.',
+    'Finalise le ticket {ticket} sur la branche {branch} :',
     '',
-    'Vérifie que chaque critère d\'acceptation du ticket est rempli et complète ce qui manque. Lance le typecheck et les tests, corrige ce qui échoue.',
-    'Puis commite, pousse et ouvre une PR vers {base} avec un titre et une description qui résument le changement.'
+    '1. Lance /adv-code-review et traite les retours pertinents.',
+    '2. Fais la PR vers {base} avec /prdesc.',
+    '3. Demande une review lite à GitHub Copilot, puis traite ses retours pertinents.',
+    '4. Merge la PR avec gh. Ne merge jamais vers master et ne pousse jamais sur master.'
   ].join('\n'),
   target: 'current',
   mode: 'session',
@@ -63,6 +65,19 @@ const MODES: readonly unknown[] = ['session', ...SESSION_MODES.map((m) => m.valu
 /** The variables of `prompt`, each once, in order of appearance. */
 export function promptVariables(prompt: string): string[] {
   return [...new Set([...prompt.matchAll(VARIABLE)].map((m) => m[1]))]
+}
+
+// A slash at the start or after a space, quote, backtick or bracket, then a name ending before a space or punctuation: `/Users/x`, `1/2` or a URL stay text.
+const COMMAND = /(?<=^|[\s(«"'`])\/([A-Za-z][\w-]*(?::[\w-]+)*)(?=$|[\s.,;:!?)»"'`])/gm
+
+/** The `/commands` cited in `prompt`, each once, in order. Claude calls them as skills, so they must exist where the prompt goes. */
+export function promptCommands(prompt: string): string[] {
+  return [...new Set([...prompt.matchAll(COMMAND)].map((m) => m[1]))]
+}
+
+/** The commands `prompt` cites that are not in `known` (names without the slash). */
+export function missingCommands(prompt: string, known: readonly string[]): string[] {
+  return promptCommands(prompt).filter((c) => !known.includes(c))
 }
 
 /** Strict validation (IPC, store file): throws a readable message instead of repairing. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { leaveNow, resolvePage, settingsGroups } from '../../src/renderer/shell/settings/pages'
 
-const APP = { label: 'Application', pages: [{ id: 'account', label: 'Compte Claude' }, { id: 'linear', label: 'Linear' }, { id: 'trusted', label: 'Dépôts approuvés' }] }
+const APP = { label: 'Application', pages: [{ id: 'account', label: 'Compte Claude' }, { id: 'linear', label: 'Linear' }, { id: 'trusted', label: 'Dépôts approuvés' }, { id: 'workflows', label: 'Workflows' }] }
 
 describe('settings pages', () => {
   it('without a repo, only the app pages', () => {
