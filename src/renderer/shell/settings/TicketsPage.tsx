@@ -52,6 +52,7 @@ export function TicketsPage({ repo, onDirtyChange, onTemplates }: Props): React.
         <div className="settings-row">
           <span className="settings-label">Préfixe des tickets<small>S'applique aux nouveaux tickets, ex. CAN-12</small></span>
           <input className="prefix" value={prefix} spellCheck={false} aria-invalid={!valid} data-testid="ticket-prefix" aria-label="Préfixe des tickets"
+            disabled={saved === null}
             onChange={(e) => { setPrefix(e.target.value.toUpperCase()); setNotice(null) }}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save() } }} />
         </div>
