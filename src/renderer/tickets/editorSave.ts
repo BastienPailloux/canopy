@@ -139,7 +139,7 @@ export function quickTicketFields(title: string, description: string, template: 
 }
 
 /** The fields the editor changes; the others (id, dates, branch, worktree, base) always come from disk. */
-export const EDITED_KEYS = ['title', 'description', 'status', 'priority', 'labels', 'subtasks', 'parent'] as const
+export const EDITED_KEYS = ['title', 'description', 'status', 'priority', 'labels', 'subtasks', 'parent', 'blockedBy'] as const
 
 /** A newer version from disk over what the editor shows: `keep` (pending or focused) keeps the editor's value. */
 export function mergeDisk<T extends TicketFields>(local: T, disk: T, keep: ReadonlySet<keyof TicketFields>): T {

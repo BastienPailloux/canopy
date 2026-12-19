@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
-  ISSUE_FIELDS, LinearError, LinearFormatError, parseChildren, parseComments, parseIssue, parseIssueList,
+  DETAIL_FIELDS, ISSUE_FIELDS, LinearError, LinearFormatError, parseChildren, parseComments, parseIssue, parseIssueList,
   parseLabels, parseStatuses, parseUsers, parseWhoami, toolJson, type CallToolResult,
 } from '../../../src/main/linear/parse'
 
@@ -19,6 +19,40 @@ const baseIssue = (over: Record<string, unknown> = {}): Record<string, unknown> 
 describe('ISSUE_FIELDS', () => {
   it('lists the fields asked from Linear', () => {
     expect(ISSUE_FIELDS).toEqual(['id', 'uuid', 'title', 'description', 'priority', 'url', 'updatedAt', 'status', 'statusType', 'labels', 'assignee', 'assigneeId', 'parentId', 'team', 'teamId', 'cycleId', 'project'])
+  })
+})
+
+describe('DETAIL_FIELDS', () => {
+  it('asks the relations on top of the issue fields, for the editor only', () => {
+    expect(DETAIL_FIELDS).toEqual([...ISSUE_FIELDS, 'relations'])
+  })
+})
+
+describe('relations', () => {
+  it('synthetic fixture (not captured): blocks and blockedBy read, other relation kinds left out', () => {
+    const i = parseIssue(json('get_issue_CAN-2_relations_synthetic', 'get_issue'))
+    expect(i.blocks).toEqual([{ id: 'CAN-3', title: 'Connect your tools' }])
+    expect(i.blockedBy).toEqual([{ id: 'CAN-1', title: 'Get familiar with Linear' }])
+  })
+
+  it('identifiers given as strings or under `identifier`', () => {
+    const i = parseIssue(baseIssue({ relations: { blocks: ['CAN-5'], blockedBy: [{ identifier: 'CAN-6', title: 'Six' }] } }))
+    expect(i.blocks).toEqual([{ id: 'CAN-5', title: null }])
+    expect(i.blockedBy).toEqual([{ id: 'CAN-6', title: 'Six' }])
+  })
+
+  it('no relations field, null, or empty lists: none', () => {
+    expect(parseIssue(baseIssue()).blocks).toBeUndefined()
+    expect(parseIssue(baseIssue({ relations: null })).blockedBy).toBeUndefined()
+    expect(parseIssue(baseIssue({ relations: { blocks: [], blockedBy: [] } }))).toMatchObject({ blocks: [], blockedBy: [] })
+  })
+
+  it('an unexpected shape never fails the issue: the relations are left out', () => {
+    expect(parseIssue(baseIssue({ relations: 'x' })).blocks).toBeUndefined()
+    expect(parseIssue(baseIssue({ relations: [{ type: 'blocks' }] })).blocks).toBeUndefined()
+    const odd = parseIssue(baseIssue({ relations: { blocks: [{ nope: 1 }], blockedBy: 3 } }))
+    expect(odd.blocks).toBeUndefined()
+    expect(odd.blockedBy).toBeUndefined()
   })
 })
 

@@ -2,7 +2,7 @@ import { Document, isSeq, parse } from 'yaml'
 import { PRIORITIES, STATUSES, TICKET_ID_RE, type Subtask, type Ticket, type TicketPriority, type TicketStatus } from '../../shared/tickets'
 
 const SUBTASKS_HEADING = '## Sous-tâches'
-const KNOWN = ['id', 'title', 'status', 'priority', 'labels', 'created', 'updated', 'archived', 'branch', 'worktree', 'base', 'parent']
+const KNOWN = ['id', 'title', 'status', 'priority', 'labels', 'created', 'updated', 'archived', 'branch', 'worktree', 'base', 'parent', 'blockedBy']
 
 export function splitFrontMatter(text: string): { data: Record<string, unknown>; body: string } {
   const m = /^---\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)([\s\S]*)$/.exec(text)
@@ -26,6 +26,12 @@ function optStr(v: unknown): string | undefined {
 function validParent(v: unknown): string | undefined {
   const p = optStr(v)
   return p && TICKET_ID_RE.test(p) ? p : undefined
+}
+
+/** A list of ids, or undefined when the value is not one (then kept as an unknown field). */
+function validBlockedBy(v: unknown): string[] | undefined {
+  if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !TICKET_ID_RE.test(x))) return undefined
+  return [...new Set(v as string[])]
 }
 
 /** Leading and trailing blank lines off, the indentation of the first line kept (an indented code block). */
@@ -80,17 +86,21 @@ export function parseTicket(text: string, fileId: string): Ticket {
   if (base) t.base = base
   const parent = validParent(data.parent)
   if (parent) t.parent = parent
+  const blockedBy = validBlockedBy(data.blockedBy)?.filter((b) => b !== fileId)
+  if (blockedBy?.length) t.blockedBy = blockedBy
   return t
 }
 
 /**
  * Front-matter keys Canopy does not know, to write back untouched. Empty when the text is unreadable.
- * A hand-written parent that is not an id counts as unknown: ignored, but not lost on the next save.
+ * A hand-written parent that is not an id, or blockers that are not a list of ids, count as unknown: ignored, but not
+ * lost on the next save.
  */
 export function unknownFields(text: string): Record<string, unknown> {
   try {
     const { data } = splitFrontMatter(text)
-    return Object.fromEntries(Object.entries(data).filter(([k, v]) => !KNOWN.includes(k) || (k === 'parent' && v != null && !validParent(v))))
+    return Object.fromEntries(Object.entries(data).filter(([k, v]) =>
+      !KNOWN.includes(k) || (k === 'parent' && v != null && !validParent(v)) || (k === 'blockedBy' && v != null && !validBlockedBy(v))))
   } catch {
     return {}
   }
@@ -111,10 +121,15 @@ export function serializeTicket(t: Ticket, extra: Record<string, unknown> = {}):
   if (t.worktree) front.worktree = t.worktree
   if (t.base) front.base = t.base
   if (t.parent) front.parent = t.parent
-  for (const [k, v] of Object.entries(extra)) if (!KNOWN.includes(k) || (k === 'parent' && !t.parent)) front[k] = v
+  if (t.blockedBy?.length) front.blockedBy = t.blockedBy
+  for (const [k, v] of Object.entries(extra)) {
+    if (!KNOWN.includes(k) || (k === 'parent' && !t.parent) || (k === 'blockedBy' && !t.blockedBy?.length)) front[k] = v
+  }
   const doc = new Document(front)
-  const labels = doc.get('labels', true)
-  if (isSeq(labels)) labels.flow = true
+  for (const key of ['labels', 'blockedBy']) {
+    const seq = doc.get(key, true)
+    if (isSeq(seq)) seq.flow = true
+  }
   let out = `---\n${doc.toString({ flowCollectionPadding: false })}---\n${t.description}\n`
   if (t.subtasks.length) {
     out += `\n${SUBTASKS_HEADING}\n${t.subtasks.map((s) => `- [${s.done ? 'x' : ' '}] ${s.title}`).join('\n')}\n`

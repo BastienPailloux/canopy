@@ -186,6 +186,27 @@ describe('canopy read tools', () => {
       expect(r.mockups).toEqual([{ id: 'AAAAAAAAAAAAAAAAAAAAAA', title: 'Screen', url: URL1, kind: expect.any(String), status: expect.any(String) }])
     })
 
+    it('local: blockedBy and blocks, with titles and statuses', async () => {
+      const a = await tickets.create(repo.path, fields('A', { status: 'todo' }))
+      const b = await tickets.create(repo.path, fields('B', { blockedBy: [a.id] }))
+      const c = await tickets.create(repo.path, fields('C', { blockedBy: [b.id] }))
+      const r = (await tools.get_ticket({ key: `local:${b.id}` })) as Record<string, unknown>
+      expect(r.blockedBy).toEqual([{ key: `local:${a.id}`, title: 'A', status: 'todo' }])
+      expect(r.blocks).toEqual([{ key: `local:${c.id}`, title: 'C', status: 'backlog' }])
+      const none = (await tools.get_ticket({ key: `local:${c.id}` })) as Record<string, unknown>
+      expect(none.blocks).toEqual([])
+    })
+
+    it('linear: blocks and blocked by', async () => {
+      details['ENG-1'] = {
+        ...linearIssue('ENG-1', 'Remote', { blockedBy: [{ id: 'ENG-7', title: 'Before' }], blocks: [{ id: 'ENG-9', title: null }] }),
+        children: [], comments: [],
+      }
+      const r = (await tools.get_ticket({ key: 'linear:ENG-1' })) as Record<string, unknown>
+      expect(r.blockedBy).toEqual([{ key: 'linear:ENG-7', title: 'Before' }])
+      expect(r.blocks).toEqual([{ key: 'linear:ENG-9' }])
+    })
+
     it('local: missing parent', async () => {
       const t = await tickets.create(repo.path, fields('Me'))
       await tickets.patch(repo.path, t.id, { parent: undefined })
@@ -333,6 +354,27 @@ describe('canopy read tools', () => {
       await expect(tools.update_ticket({ key: 'local:CAN-9', title: 'x' })).rejects.toThrow('Ticket introuvable : CAN-9')
     })
 
+    it('create_ticket and update_ticket set, replace and clear blockedBy', async () => {
+      await tickets.create(repo.path, fields('A'))
+      await tickets.create(repo.path, fields('B'))
+      expect(await tools.create_ticket({ source: 'local', title: 'C', blockedBy: ['local:CAN-1'] })).toEqual({ key: 'local:CAN-3' })
+      expect((await tickets.get(repo.path, 'CAN-3')).blockedBy).toEqual(['CAN-1'])
+      await tools.update_ticket({ key: 'local:CAN-3', blockedBy: ['local:CAN-1', 'local:CAN-2'] })
+      expect((await tickets.get(repo.path, 'CAN-3')).blockedBy).toEqual(['CAN-1', 'CAN-2'])
+      await tools.update_ticket({ key: 'local:CAN-3', blockedBy: [] })
+      expect((await tickets.get(repo.path, 'CAN-3')).blockedBy).toBeUndefined()
+    })
+
+    it('blockedBy is validated', async () => {
+      await tickets.create(repo.path, fields('A'))
+      await tickets.create(repo.path, fields('B', { blockedBy: ['CAN-1'] }))
+      await expect(tools.update_ticket({ key: 'local:CAN-1', blockedBy: ['local:CAN-2'] })).rejects.toThrow('Ce blocage créerait une boucle : CAN-2')
+      await expect(tools.update_ticket({ key: 'local:CAN-1', blockedBy: ['local:CAN-1'] })).rejects.toThrow('Un ticket ne peut pas se bloquer lui-même')
+      await expect(tools.update_ticket({ key: 'local:CAN-1', blockedBy: ['linear:ENG-1'] })).rejects.toThrow('Un bloquant doit être un ticket local.')
+      await expect(tools.update_ticket({ key: 'local:CAN-1', blockedBy: 'local:CAN-2' })).rejects.toThrow('Bloquants invalide')
+      await expect(tools.create_ticket({ source: 'local', title: 'x', blockedBy: ['local:CAN-9'] })).rejects.toThrow('Bloquant introuvable : CAN-9')
+    })
+
     it('plan mode refuses every write, reads the mode at each call', async () => {
       let mode: string = 'plan'
       const planTools = createCanopyTools({ ...deps, mode: () => mode as never })
@@ -340,6 +382,7 @@ describe('canopy read tools', () => {
       const msg = 'Mode plan : Canopy ne modifie rien tant que la session est en mode plan.'
       await expect(planTools.create_ticket({ source: 'local', title: 'x' })).rejects.toThrow(msg)
       await expect(planTools.update_ticket({ key: 'local:CAN-1', title: 'x' })).rejects.toThrow(msg)
+      await expect(planTools.update_ticket({ key: 'local:CAN-1', blockedBy: [] })).rejects.toThrow(msg)
       await expect(planTools.link_mockup({ mockup: URL1, ticket: 'local:CAN-1' })).rejects.toThrow(msg)
       expect((await tickets.list(repo.path)).length).toBe(1)
       expect((await tickets.get(repo.path, 'CAN-1')).title).toBe('One')
@@ -535,6 +578,11 @@ describe('canopy Linear writes', () => {
       const { key } = (await tools.create_ticket({ source: 'linear', title: 'New', parent: 'linear:CAN-3' })) as { key: string }
       expect(issues.some((i) => `linear:${i.id}` === key)).toBe(false)
       await expect(tools.update_ticket({ key: key.toLowerCase(), title: 'Renamed' })).resolves.toEqual({ result: 'enregistré' })
+    })
+
+    it('refuses a blockedBy change on a Linear issue', async () => {
+      await expect(tools.update_ticket({ key: 'linear:CAN-1', blockedBy: [] })).rejects.toThrow('Les relations de blocage Linear ne se changent pas depuis Canopy.')
+      await expect(tools.create_ticket({ source: 'linear', title: 'x', blockedBy: [] })).rejects.toThrow('Les relations de blocage Linear ne se changent pas depuis Canopy.')
     })
 
     it('refuses a parent change and an empty update', async () => {

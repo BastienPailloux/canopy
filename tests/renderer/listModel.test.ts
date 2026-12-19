@@ -153,3 +153,10 @@ describe('syncLabel', () => {
   it('expired', () => expect(syncLabel({ ...base, expired: true }, now)).toBe('Connexion Linear expirée — Reconnecter'))
   it('never synced', () => expect(syncLabel({ ...base, fetchedAt: null }, now)).toBe('Linear · pas encore synchronisé'))
 })
+
+describe('blocked rows', () => {
+  it('flags the local tickets main says are blocked', () => {
+    const rows = mergeRows([local('CAN-1'), local('CAN-2')], [issue('CAN-1')], new Set(), new Set(), new Set(['CAN-1']))
+    expect(rows.map((r) => [r.key, r.blocked ?? false])).toEqual([['local:CAN-1', true], ['local:CAN-2', false], ['linear:CAN-1', false]])
+  })
+})

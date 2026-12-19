@@ -7,7 +7,7 @@ import { LinearAuthProvider, waitForCallback } from './auth'
 import type { TicketPriority } from '../../shared/tickets'
 import { PRIORITY_VALUE } from './edits'
 import {
-  ISSUE_FIELDS, LIST_FIELDS, LinearError, LinearFormatError, parseComments, parseIssue, parseIssueList, parseLabels, parseStatuses, parseUsers,
+  DETAIL_FIELDS, ISSUE_FIELDS, LIST_FIELDS, LinearError, LinearFormatError, parseComments, parseIssue, parseIssueList, parseLabels, parseStatuses, parseUsers,
   parseWhoami, toolJson, type CallToolResult,
 } from './parse'
 
@@ -212,9 +212,9 @@ export class LinearClient {
     return this.call('get_issue', { id, fields: ISSUE_FIELDS }).then(parseIssue)
   }
 
-  /** The issue with all its sub-issues and comments. */
+  /** The issue with its blocking relations, all its sub-issues and comments. */
   async issue(id: string): Promise<LinearIssueDetail> {
-    const issue = await this.issueBrief(id)
+    const issue = await this.call('get_issue', { id, fields: DETAIL_FIELDS }).then(parseIssue)
     const [children, comments] = await Promise.all([
       this.all('list_issues', { parentId: issue.id, limit: PAGE, fields: LIST_FIELDS }, (v) =>
         parseIssueList(v).issues.map(({ id: childId, title, status }) => ({ id: childId, title, status }))),

@@ -384,7 +384,8 @@ export function registerIpc(
   registerTicketIpc(tickets, store, {
     activity: (cwd) => sessions.activity(cwd),
     sessions: (cwd) => live.sessions(cwd),
-    trusted: (cwd) => isConfigTrusted(store, cwd)
+    trusted: (cwd) => isConfigTrusted(store, cwd),
+    prs: prGateway
   })
   registerMockupIpc(mockups)
   registerMockupViewIpc(new MockupViewManager({

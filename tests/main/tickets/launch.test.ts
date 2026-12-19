@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AppStore } from '../../../src/main/appStore'
-import { launchCandidates, launchTicket, type LaunchDeps } from '../../../src/main/tickets/launch'
+import { launchCandidates, launchTicket, type TicketLaunchDeps } from '../../../src/main/tickets/launch'
 import { TicketStore } from '../../../src/main/tickets/store'
 import type { Ticket } from '../../../src/shared/tickets'
 import { createRepo, type TestRepo } from '../../helpers/repo'
@@ -21,7 +21,7 @@ let tickets: TicketStore
 let store: AppStore
 let ticket: Ticket
 let activity: Record<string, 'waiting' | 'working' | 'idle'>
-let deps: LaunchDeps
+let deps: TicketLaunchDeps
 
 beforeEach(async () => {
   repo = await createRepo({ dirName: 'canopy' })
@@ -35,7 +35,8 @@ beforeEach(async () => {
     tickets, store,
     activity: (cwd) => activity[cwd] ?? 'idle',
     sessions: (cwd) => (activity[cwd] ? 1 : 0),
-    trusted: async () => false
+    trusted: async () => false,
+    prs: { branchStates: async () => null, find: async () => null }
   }
 })
 afterEach(() => repo.cleanup())
@@ -153,5 +154,34 @@ describe('launchCandidates', () => {
     expect(by[busy]).toMatchObject({ free: false, reason: 'working', sessions: 1 })
     expect(by[asking]).toMatchObject({ free: false, reason: 'waiting' })
     expect(advanced).toEqual({ branch: 'b1', ahead: 1 })
+  })
+})
+
+describe('launchTicket with blockers', () => {
+  const req = (force?: boolean) => ({
+    id: ticket.id, branch: 'feat/export-jsonld', target: { kind: 'new' as const, base: 'main' }, setInProgress: true,
+    ...(force !== undefined ? { force } : {})
+  })
+
+  it('refuses a ticket with an active blocker, writing nothing', async () => {
+    const a = await tickets.create(repo.path, { title: 'A', description: '', status: 'todo', priority: 'none', labels: [], subtasks: [] })
+    await tickets.patch(repo.path, ticket.id, { blockedBy: [a.id] })
+    await expect(launchTicket(deps, repo.path, req())).rejects.toThrow(`Bloqué par ${a.id} : pas encore de PR`)
+    expect(existsSync(join(repo.path, '.worktrees', 'feat-export-jsonld'))).toBe(false)
+    expect((await tickets.get(repo.path, ticket.id)).branch).toBeUndefined()
+  })
+
+  it('launches it with force', async () => {
+    const a = await tickets.create(repo.path, { title: 'A', description: '', status: 'todo', priority: 'none', labels: [], subtasks: [] })
+    await tickets.patch(repo.path, ticket.id, { blockedBy: [a.id] })
+    const r = await launchTicket(deps, repo.path, req(true))
+    expect(r.ticket.branch).toBe('feat/export-jsonld')
+  })
+
+  it('launches it once the blocker has an open PR', async () => {
+    const a = await tickets.create(repo.path, { title: 'A', description: '', status: 'todo', priority: 'none', labels: [], subtasks: [], branch: 'feat/a' })
+    await tickets.patch(repo.path, ticket.id, { blockedBy: [a.id] })
+    deps.prs = { branchStates: async () => new Map([['feat/a', 'open']]), find: async () => null }
+    await expect(launchTicket(deps, repo.path, req())).resolves.toBeDefined()
   })
 })

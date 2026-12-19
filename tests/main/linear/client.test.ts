@@ -257,6 +257,7 @@ describe('LinearClient reads', () => {
     expect(d.comments).toEqual([])
     expect(pages(fake.calls, 'get_issue')[0]).toMatchObject({ id: 'CAN-3' })
     expect((pages(fake.calls, 'get_issue')[0].fields as string[])).toContain('parentId')
+    expect((pages(fake.calls, 'get_issue')[0].fields as string[])).toContain('relations')
     expect(pages(fake.calls, 'list_issues').map((a) => a.parentId)).toEqual(['CAN-3', 'CAN-3'])
     expect(pages(fake.calls, 'list_comments')[0]).toMatchObject({ issueId: 'CAN-3' })
   })

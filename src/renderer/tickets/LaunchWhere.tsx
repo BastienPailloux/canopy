@@ -26,16 +26,21 @@ function withType(name: string, type: BranchType): string {
   return typeOf(name) ? `${type}${name.slice(name.indexOf('/'))}` : `${type}/${name}`
 }
 
-/** The « Où lancer » cards and the branch name field; reports the launch target, null while it cannot launch. */
+/**
+ * The « Où lancer » cards and the branch name field; reports the launch target, null while it cannot launch.
+ * `stackOn`: the branch of a blocker whose PR is open, the base both cards start from until the user picks another.
+ */
 export function LaunchWhere(props: {
   repo: string; refs: RepoRefs; branch: string; onBranch: (b: string) => void
   onTarget: (t: LaunchTarget | null) => void
+  stackOn?: string
 }): React.JSX.Element {
-  const { repo, refs, onBranch, onTarget } = props
+  const { repo, refs, onBranch, onTarget, stackOn } = props
   const name = props.branch
   const ids = useId()
   const [where, setWhere] = useState<'new' | 'existing'>('new')
-  const [newBase, setNewBase] = useState('')
+  /** The base the user picked for a new worktree, `''` the default one; null until they pick, so `stackOn` applies. */
+  const [pickedBase, setPickedBase] = useState<string | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
   const [baseEdit, setBaseEdit] = useState<string | null>(null)
   const [candidates, setCandidates] = useState<Candidates | null>(null)
@@ -50,11 +55,15 @@ export function LaunchWhere(props: {
     return () => { live = false }
   }, [repo])
 
+  // `stackOn` arrives after the first render (main asks gh) and may go (the PR closed): it counts until the user picks.
+  const newBase = pickedBase ?? stackOn ?? ''
+
   const def = refs.defaultBase
   const others = refs.branches.filter((b) => b !== def?.ref && b !== def?.name)
+  if (stackOn && stackOn !== def?.ref && stackOn !== def?.name && !others.includes(stackOn)) others.unshift(stackOn)
   const free = candidates?.worktrees.filter((w) => w.free) ?? []
   const worktree = candidates?.worktrees.find((w) => w.path === (picked ?? free[0]?.path)) ?? null
-  const autoBase = baseEdit ?? candidates?.advanced?.branch ?? def?.ref ?? ''
+  const autoBase = baseEdit ?? stackOn ?? candidates?.advanced?.branch ?? def?.ref ?? ''
 
   const branch = name.trim()
   const taken = branch !== '' && refs.branches.includes(branch)
@@ -84,7 +93,7 @@ export function LaunchWhere(props: {
             <span className="card-desc">Crée un dossier isolé dans .worktrees, avec sa propre session Claude Code.</span>
             <label className="from">
               Depuis
-              <select aria-label="Base du nouveau worktree" className="mono" value={newBase} onChange={(e) => setNewBase(e.target.value)} onFocus={() => setWhere('new')}>
+              <select aria-label="Base du nouveau worktree" className="mono" value={newBase} onChange={(e) => setPickedBase(e.target.value)} onFocus={() => setWhere('new')}>
                 <option value="" disabled={!def}>{def ? def.name : 'Choisir une base…'}</option>
                 {others.map((b) => <option key={b} value={b}>{b}</option>)}
               </select>

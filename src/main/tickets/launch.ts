@@ -7,6 +7,7 @@ import { dirtyCount, startBranchIn } from '../git/switchBranch'
 import { createWorktree, hasRef, listWorktrees, mainWorktreeRoot } from '../git/worktrees'
 import type { Worktree } from '../../shared/types'
 import type { LaunchCandidate, LaunchRequest, LaunchTarget, Ticket, TicketFields } from '../../shared/tickets'
+import { blockedError, ticketBlockers, type BlockerPrs } from './blockers'
 import type { TicketStore } from './store'
 
 export interface LaunchDeps {
@@ -17,6 +18,9 @@ export interface LaunchDeps {
   /** Whether the repo config at `cwd` was approved: its filters and hooks may run. */
   trusted: (cwd: string) => Promise<boolean>
 }
+
+/** A ticket's launch also reads the PR state of its blockers' branches. */
+export type TicketLaunchDeps = LaunchDeps & { prs: BlockerPrs }
 
 function candidateOf(deps: LaunchDeps, w: Worktree, dirty: number): LaunchCandidate {
   const busy = deps.activity(w.path)
@@ -93,10 +97,15 @@ export async function startTicketBranch(deps: LaunchDeps, root: string, branch: 
 /**
  * Puts the ticket's new branch in a new worktree, or starts it in a free one, then links the ticket to it.
  * The base is remembered when it is not the repo's default. Anything failing before the git work ends writes nothing.
+ * A ticket with an active blocker is refused unless `req.force`: checked here, the renderer only shows it.
  */
-export async function launchTicket(deps: LaunchDeps, repo: string, req: LaunchRequest): Promise<{ worktree: string; ticket: Ticket }> {
+export async function launchTicket(deps: TicketLaunchDeps, repo: string, req: LaunchRequest): Promise<{ worktree: string; ticket: Ticket }> {
   const root = await mainWorktreeRoot(repo)
-  await deps.tickets.get(root, req.id)
+  const current = await deps.tickets.get(root, req.id)
+  if (!req.force) {
+    const active = (await ticketBlockers(deps.tickets, root, current, deps.prs)).filter((b) => b.state === 'active')
+    if (active.length) throw blockedError(active)
+  }
   const worktree = await startTicketBranch(deps, root, req.branch, req.target)
 
   const changes: Partial<TicketFields> = { branch: req.branch, worktree, base: req.target.base }
