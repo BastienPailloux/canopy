@@ -3,7 +3,8 @@ import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { REVIEW_PUSH_REMOTE } from '../../../src/main/git/prWorktree'
-import { deleteReviewBranch, finishedReviews, removeReviewWorktree, risksBase } from '../../../src/main/github/reviewCleanup'
+import { createCwdLock } from '../../../src/main/github/mergedWatch'
+import { deletePullRef, deleteReviewBranch, finishedReviews, removeReviewWorktree, risksBase } from '../../../src/main/github/reviewCleanup'
 import type { PrState } from '../../../src/shared/pr'
 import type { ReviewMark, ReviewQueuePr } from '../../../src/shared/reviewQueue'
 import { createRepo, type TestRepo } from '../../helpers/repo'
@@ -73,10 +74,35 @@ describe('finishedReviews', () => {
 })
 
 describe('risksBase', () => {
-  it('counts a fork worktree commits from the PR head fetched, its branch having no upstream', () => {
-    expect(risksBase(mark(91, { fork: true }), 'origin/main')).toBe('refs/canopy/pull/91')
-    expect(risksBase(mark(5), 'origin/main')).toBe('origin/main')
-    expect(risksBase(undefined, 'origin/main')).toBe('origin/main')
+  let repo: TestRepo | undefined
+  afterEach(async () => { await repo?.cleanup(); repo = undefined })
+
+  it('counts a fork worktree commits from the PR head fetched, its branch having no upstream', async () => {
+    repo = await createRepo()
+    await exec('git', ['update-ref', 'refs/canopy/pull/91', 'HEAD'], { cwd: repo.path, env: ENV })
+    expect(await risksBase(repo.path, mark(91, { fork: true }), 'origin/main')).toBe('refs/canopy/pull/91')
+    expect(await risksBase(repo.path, mark(5), 'origin/main')).toBe('origin/main')
+    expect(await risksBase(repo.path, undefined, 'origin/main')).toBe('origin/main')
+  })
+
+  it('falls back to the base when the PR head is no longer there, rather than blocking the cleanup', async () => {
+    repo = await createRepo()
+    expect(await risksBase(repo.path, mark(91, { fork: true }), 'origin/main')).toBe('origin/main')
+  })
+})
+
+describe('deletePullRef', () => {
+  let repo: TestRepo | undefined
+  afterEach(async () => { await repo?.cleanup(); repo = undefined })
+
+  it('drops the PR head fetched, which kept the fork objects alive; gone already is fine', async () => {
+    repo = await createRepo()
+    const git = (args: string[]) => exec('git', args, { cwd: repo!.path, env: ENV }).then((r) => r.stdout.trim())
+    await git(['update-ref', 'refs/canopy/pull/91', 'HEAD'])
+    await git(['update-ref', 'refs/canopy/pull/92', 'HEAD'])
+    await deletePullRef(repo.path, 91)
+    await deletePullRef(repo.path, 91)
+    expect(await git(['for-each-ref', '--format=%(refname)', 'refs/canopy'])).toBe('refs/canopy/pull/92')
   })
 })
 
@@ -118,7 +144,8 @@ describe('removeReviewWorktree', () => {
       marks: () => marks,
       remove: async (repo: string, path: string, force: boolean) => { calls.push(['remove', repo, path, force]) },
       deleteBranch: async (root: string, branch: string) => { calls.push(['deleteBranch', root, branch]); return true },
-      refresh: () => { calls.push(['refresh']) },
+      deletePullRef: async (root: string, n: number) => { calls.push(['deletePullRef', root, n]) },
+      lock: createCwdLock(),
     }
     return { d, calls }
   }
@@ -129,16 +156,16 @@ describe('removeReviewWorktree', () => {
     expect(calls).toEqual([])
   })
 
-  it('removes a fork worktree in its own repo, then its pr/<n> branch, then reads the queue again', async () => {
+  it('removes a fork worktree in its own repo, then its pr/<n> branch and the PR head fetched', async () => {
     const { d, calls } = setup({ '/r/.worktrees/pr-91': mark(91, { fork: true, branch: 'pr/91-dark-mode' }) })
     await removeReviewWorktree(d, '/r/.worktrees/pr-91', true)
-    expect(calls).toEqual([['remove', '/r', '/r/.worktrees/pr-91', true], ['deleteBranch', '/r', 'pr/91-dark-mode'], ['refresh']])
+    expect(calls).toEqual([['remove', '/r', '/r/.worktrees/pr-91', true], ['deleteBranch', '/r', 'pr/91-dark-mode'], ['deletePullRef', '/r', 91]])
   })
 
   it('keeps the branch of a PR of the same repo', async () => {
     const { d, calls } = setup({ '/r/.worktrees/a': mark(5) })
     await removeReviewWorktree(d, '/r/.worktrees/a', false)
-    expect(calls).toEqual([['remove', '/r', '/r/.worktrees/a', false], ['refresh']])
+    expect(calls).toEqual([['remove', '/r', '/r/.worktrees/a', false], ['deletePullRef', '/r', 5]])
   })
 
   it('a removal git refuses deletes no branch', async () => {
@@ -148,10 +175,21 @@ describe('removeReviewWorktree', () => {
     expect(calls).toEqual([])
   })
 
-  it('a branch git fails to delete does not undo the removal: the queue is read again all the same', async () => {
+  it('refs git fails to delete do not undo the removal', async () => {
     const { d, calls } = setup({ '/w': mark(91, { fork: true }) })
     d.deleteBranch = async () => { throw new Error('locked') }
+    d.deletePullRef = async () => { throw new Error('locked') }
     await removeReviewWorktree(d, '/w', false)
-    expect(calls).toEqual([['remove', '/r', '/w', false], ['refresh']])
+    expect(calls).toEqual([['remove', '/r', '/w', false]])
+  })
+
+  it('waits for no one: a cleanup of the same worktree under way (the merged-PR watch) is said, nothing run', async () => {
+    const { d, calls } = setup({ '/w': mark(5) })
+    let release!: () => void
+    const held = d.lock.tryRun('/w', () => new Promise<void>((ok) => { release = ok }))
+    await expect(removeReviewWorktree(d, '/w', false)).rejects.toThrow('déjà en cours')
+    expect(calls).toEqual([])
+    release()
+    await held
   })
 })

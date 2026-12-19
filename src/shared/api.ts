@@ -20,6 +20,8 @@ import type { Mockup, MockupChanges, MockupFields, MockupList, MockupViewBounds 
 export interface RemovalRisks {
   dirty: number
   unpushed: number
+  /** Files git ignores that the removal deletes, past what an install or a build brings back (`ignoredWork`). */
+  ignored: string[]
   /** Sessions alive in the worktree, idle ones included: removing it stops them. */
   sessions: number
   /** Terminals still running there. */

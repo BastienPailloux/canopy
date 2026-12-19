@@ -33,7 +33,7 @@ export function RemoveWorktreeDialog(props: {
     return () => { live = false }
   }, [repo, worktree.path])
 
-  const warnings = risks ? removalWarnings(risks, props.losesBranch ? null : worktree.branch, { buffers: draftCountIn(worktree.path), messages: worktreeDraftCount(worktree.path) }) : []
+  const warnings = risks ? removalWarnings(risks, worktree.branch, { buffers: draftCountIn(worktree.path), messages: worktreeDraftCount(worktree.path) }, { deletesBranch: props.losesBranch }) : []
 
   const confirm = async (): Promise<void> => {
     if (!risks || busy) return

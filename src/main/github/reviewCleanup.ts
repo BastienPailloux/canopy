@@ -1,7 +1,8 @@
 import type { PrState } from '../../shared/pr'
 import { git } from '../git/exec'
 import { isReviewBranch, pullRef } from '../git/prWorktree'
-import { listWorktrees } from '../git/worktrees'
+import { hasRef, listWorktrees } from '../git/worktrees'
+import type { CwdLock } from './mergedWatch'
 import { sameRepo, type ReviewDone, type ReviewMark, type ReviewQueuePr } from '../../shared/reviewQueue'
 
 export interface FinishedReviewsDeps {
@@ -45,10 +46,12 @@ export async function finishedReviews(d: FinishedReviewsDeps): Promise<ReviewDon
 
 /**
  * What a review worktree's commits are counted from before a removal: a fork's branch has no upstream, and against the
- * base every commit of the PR would count as lost. The PR head fetched holds them all.
+ * base every commit of the PR would count as lost. The PR head fetched holds them all; gone (deleted, a new clone),
+ * the base still counts them, more than are at stake, rather than blocking the cleanup.
  */
-export function risksBase(mark: ReviewMark | undefined, base: string): string {
-  return mark?.fork ? pullRef(mark.number) : base
+export async function risksBase(root: string, mark: ReviewMark | undefined, base: string): Promise<string> {
+  if (!mark?.fork || !(await hasRef(root, pullRef(mark.number)))) return base
+  return pullRef(mark.number)
 }
 
 /** Deletes the `pr/<n>-…` branch made for a fork PR, only if Canopy made it and no worktree has it. */
@@ -59,13 +62,22 @@ export async function deleteReviewBranch(root: string, branch: string): Promise<
   return true
 }
 
+/** Drops the head of PR `n` fetched by « Tester »: it keeps a fork's objects from being collected. Testing again fetches it anew. */
+export async function deletePullRef(root: string, n: number): Promise<void> {
+  await git(root, ['update-ref', '-d', pullRef(n)])
+}
+
 export interface RemoveReviewDeps {
   marks: () => Record<string, ReviewMark>
-  /** Removes the worktree, stops its sessions, terminals and services, forgets what the store kept for it. */
+  /**
+   * Removes the worktree, stops its sessions, terminals and services, forgets what the store kept for it (the review
+   * queue is then read again).
+   */
   remove: (repo: string, path: string, force: boolean) => Promise<void>
   deleteBranch: (root: string, branch: string) => Promise<boolean>
-  /** Reads the review queue again: the worktree is no longer to clean up. */
-  refresh: () => void
+  deletePullRef: (root: string, n: number) => Promise<void>
+  /** Shared with the merged-PR watch: one cleanup per worktree at a time. */
+  lock: CwdLock
 }
 
 /**
@@ -75,8 +87,12 @@ export interface RemoveReviewDeps {
 export async function removeReviewWorktree(d: RemoveReviewDeps, path: string, force: boolean): Promise<void> {
   const mark = Object.hasOwn(d.marks(), path) ? d.marks()[path] : undefined
   if (!mark) throw new Error('Ce worktree n’a pas été ouvert pour une relecture : rien n’a été supprimé')
-  await d.remove(mark.root, path, force)
-  // The worktree is gone either way: a branch left behind is only clutter.
-  if (mark.fork) await d.deleteBranch(mark.root, mark.branch).catch(() => false)
-  d.refresh()
+  const ran = await d.lock.tryRun(path, async () => {
+    await d.remove(mark.root, path, force)
+    // The worktree is gone either way: refs left behind are only clutter.
+    if (mark.fork) await d.deleteBranch(mark.root, mark.branch).catch(() => false)
+    await d.deletePullRef(mark.root, mark.number).catch(() => undefined)
+    return true
+  })
+  if (ran === null) throw new Error('Un nettoyage de ce worktree est déjà en cours')
 }

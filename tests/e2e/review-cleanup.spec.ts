@@ -2,7 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Loc
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { connect } from 'node:net'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import type { CanopyConfig } from '../../src/shared/api'
@@ -144,12 +144,16 @@ test('a worktree with local changes shows what would be lost, and is only remove
   await expect(row(87).getByTestId('review-test')).toContainText('Rien à lancer')
   const wt = join(repo.path, '.worktrees', 'feat-gtin-lookup')
   await writeFile(join(wt, 'notes.txt'), 'mes notes de relecture\n')
+  // Ignored by git: no status shows it, the removal deletes it all the same.
+  await appendFile(join(repo.path, '.git', 'info', 'exclude'), '\n.env.local\n')
+  await writeFile(join(wt, '.env.local'), 'TOKEN=abc\n')
   await page.evaluate(([p, a]) => window.canopy.prAct(p, 87, a), [wt, MERGE] as const)
   await refresh()
 
   await done(87).getByRole('button', { name: CLEAN }).click()
   const dialog = page.getByRole('alertdialog', { name: CLEAN })
   await expect(dialog.getByTestId('removal-risk')).toContainText('1 fichier non commité sera perdu.')
+  await expect(dialog.getByTestId('removal-risk')).toContainText('1 fichier ignoré par git sera perdu : .env.local.')
   await dialog.getByRole('button', { name: 'Annuler' }).click()
   // Cancelled: nothing touched.
   expect(existsSync(join(wt, 'notes.txt'))).toBe(true)
@@ -181,7 +185,9 @@ test('a closed fork PR: the worktree and its pr/<n> branch go', async () => {
   await dialog.getByRole('button', { name: 'Supprimer', exact: true }).click()
   await expect(done(91)).toHaveCount(0)
   expect(existsSync(wt)).toBe(false)
-  expect(git(['branch', '--list', 'pr/91-*'])).toBe('')
+  // The row goes as soon as the worktree does; the branch follows.
+  await expect.poll(() => git(['branch', '--list', 'pr/91-*'])).toBe('')
+  await expect.poll(() => git(['for-each-ref', 'refs/canopy/pull/91'])).toBe('')
 })
 
 test('a review worktree removed some other way leaves no cleanup to offer', async () => {

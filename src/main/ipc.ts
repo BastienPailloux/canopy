@@ -31,7 +31,7 @@ import type { PrGateway } from './github/gateway'
 import { registerPrIpc } from './github/prIpc'
 import { localRepos, type LocalRepo } from './github/remotes'
 import { createReviewQueue, type ReviewQueueService } from './github/reviewQueue'
-import { deleteReviewBranch, finishedReviews, removeReviewWorktree, risksBase } from './github/reviewCleanup'
+import { deletePullRef, deleteReviewBranch, finishedReviews, removeReviewWorktree, risksBase } from './github/reviewCleanup'
 import { listDepsRepos } from './deps/depsIpc'
 import { createAutoMergeWatch } from './github/autoMergeWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './github/cleanup'
@@ -471,8 +471,10 @@ export function registerIpc(
     assertPath(repo)
     assertPath(path)
     const mark = Object.hasOwn(store.reviewWorktrees(), path) ? store.reviewWorktrees()[path] : undefined
-    const risks = await removalRisks(path, risksBase(mark, (await cachedBaseRef(repo)).ref))
-    return { ...risks, sessions: live.sessions(path), terminals: live.terminals(path) }
+    const risks = await removalRisks(path, await risksBase(repo, mark, (await cachedBaseRef(repo)).ref))
+    // Deleted even without --force, and no status shows them.
+    const ignored = await ignoredWork(path)
+    return { ...risks, ignored, sessions: live.sessions(path), terminals: live.terminals(path) }
   })
 
   ipcMain.handle('worktree:remove', async (_e, repo: unknown, path: unknown, force: unknown) => {
@@ -484,9 +486,9 @@ export function registerIpc(
   ipcMain.handle('pr:removeReviewWorktree', async (_e, path: unknown, force: unknown) => {
     assertPath(path)
     await removeReviewWorktree({
-      marks: () => store.reviewWorktrees(), remove: removeAndForget,
+      marks: () => store.reviewWorktrees(), remove: removeAndForget, lock: cleanupLock,
       deleteBranch: (root, branch) => deleteReviewBranch(root, branch).finally(clearSharedReads),
-      refresh: () => { void reviewQueue.refresh() }
+      deletePullRef
     }, path, force === true)
   })
 
