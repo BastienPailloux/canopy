@@ -75,6 +75,11 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
       if (!states.has(pr.head)) states.set(pr.head, BRANCH_STATE[pr.state])
       return states
     },
+    async prHead(_cwd, number) {
+      guard()
+      if (number !== pr.number) throw new Error('GitHub (gh) : no pull requests found')
+      return { number, title: pr.title, head: pr.head, base: pr.base, fork: false, repo: { owner: pr.repo.owner, name: pr.repo.name } }
+    },
     async reviewQueue() {
       guard()
       if (fixture.reviewQueueUnavailable) throw new Error('GitHub (gh) : To get started with GitHub CLI, please run:  gh auth login')

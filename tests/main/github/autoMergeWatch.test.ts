@@ -23,6 +23,7 @@ const gateway = (): PrGateway => ({
   remoteTip: async () => mergedOid,
   branchStates: async () => null,
   reviewQueue: async () => [],
+  prHead: async () => { throw new Error('x') },
   act: async () => ({ ok: true }),
 })
 const watch = () => createAutoMergeWatch({

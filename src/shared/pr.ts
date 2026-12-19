@@ -1,5 +1,7 @@
 /** A pull request as the PR tab shows it, read from GitHub through `gh` (src/main/github). */
 
+import type { Worktree } from './types'
+
 export type PrState = 'open' | 'draft' | 'merged' | 'closed'
 export type MergeMethod = 'squash' | 'merge' | 'rebase'
 export type CheckOutcome = 'success' | 'failure' | 'pending' | 'neutral'
@@ -99,4 +101,21 @@ export interface AutoClosedEvent {
     /** HEAD went past the merged head: the branch was taken up again. */
     | { kind: 'ahead' }
     | Exclude<CleanupOutcome, { kind: 'proposeRemoval' }>
+}
+
+/**
+ * What reopening a PR did to its worktree: `dirty` and `diverged` left it as it was, local work first.
+ * `diverged` on a new worktree: the branch already existed with commits of its own.
+ */
+export type PrWorktreeOutcome = 'created' | 'updated' | 'current' | 'dirty' | 'diverged'
+
+/** A PR opened in a worktree (`prOpenWorktree`). */
+export interface PrWorktree {
+  worktree: Worktree
+  branch: string
+  /** The PR's base as a ref of this repo: what its diff is computed against. */
+  base: string
+  outcome: PrWorktreeOutcome
+  /** A fork's PR: its branch cannot be pushed, there is nowhere ours to push it. */
+  review: boolean
 }

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { afterEach, expect, test } from 'vitest'
-import { attachRepos, githubRemotes, localRepos, parseGithubRemote } from '../../../src/main/github/remotes'
+import { attachRepos, githubRemotes, localRepos, parseGithubRemote, remoteNameFor } from '../../../src/main/github/remotes'
 import type { ReviewQueuePr } from '../../../src/shared/reviewQueue'
 import { createRepo, type TestRepo } from '../../helpers/repo'
 
@@ -57,6 +57,15 @@ test('reads the GitHub remotes of a repo, skipping the others', async () => {
   execFileSync('git', ['remote', 'add', 'upstream', 'https://github.com/upstream-org/passports'], { cwd: repo.path })
   execFileSync('git', ['remote', 'add', 'mirror', 'https://gitlab.com/acme/passports'], { cwd: repo.path })
   expect(await githubRemotes(repo.path)).toEqual([{ owner: 'acme', name: 'passports' }, { owner: 'upstream-org', name: 'passports' }])
+})
+
+test('remoteNameFor names the first remote pointing to a GitHub repo, case aside', async () => {
+  repo = await createRepo()
+  execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:me/passports.git'], { cwd: repo.path })
+  execFileSync('git', ['remote', 'add', 'upstream', 'https://github.com/acme/passports.git'], { cwd: repo.path })
+  expect(await remoteNameFor(repo.path, { owner: 'Acme', name: 'Passports' })).toBe('upstream')
+  expect(await remoteNameFor(repo.path, { owner: 'me', name: 'passports' })).toBe('origin')
+  expect(await remoteNameFor(repo.path, { owner: 'other', name: 'passports' })).toBeNull()
 })
 
 test('a repo without remotes has none', async () => {

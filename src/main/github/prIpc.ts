@@ -6,6 +6,7 @@ import type { AutoMergeWatch } from './autoMergeWatch'
 import type { ReviewQueueService } from './reviewQueue'
 import type { CwdLock } from './mergedWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './cleanup'
+import { checkoutPr } from './prCheckout'
 import { isGhUnavailable, type PrGateway } from './gateway'
 
 const bad = (): Error => new Error('Action invalide')
@@ -242,6 +243,16 @@ export function registerPrIpc(d: PrIpcDeps): void {
     try {
       // GitHub, not the renderer, says whether it is merged and at which head
       return await deleteLocalAfterMerge(d.gateway, repo, branch)
+    } finally {
+      clearSharedReads()
+    }
+  })
+  d.handle('pr:openWorktree', async (repo, number) => {
+    assertCwd(repo)
+    assertNumber(number)
+    try {
+      // GitHub, not the renderer, says which branches the PR has and whether it comes from a fork.
+      return await checkoutPr({ prHead: (cwd, n) => d.gateway.prHead(cwd, n), store: d.store, trusted: d.trusted }, repo, number)
     } finally {
       clearSharedReads()
     }

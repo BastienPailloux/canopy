@@ -113,6 +113,7 @@ describe('registerPrIpc', () => {
       remoteTip: async () => { throw new Error('x') },
       branchStates: async () => null,
       reviewQueue: async () => [],
+      prHead: async () => { throw new Error('x') },
       act: async (cwd, n, a) => { calls.push(['act', cwd, n, a]); if (failAct.value) throw new Error('refusé'); return { ok: true } },
     }
     const watched: unknown[][] = []
@@ -247,6 +248,14 @@ describe('registerPrIpc cleanup handlers', () => {
     await expect(s.call('pr:cleanup', '/r', { ...req, headOid: 'x' })).rejects.toThrow('invalide')
     await expect(s.call('pr:deleteLocalBranch', '/r', '-D')).rejects.toThrow('invalide')
     await expect(s.call('pr:deleteLocalBranch', 'rel', 'feat/x')).rejects.toThrow('Chemin invalide')
+  })
+
+  it('refuses a relative repo or a bad PR number before asking GitHub or git', async () => {
+    const s = setup()
+    await expect(s.call('pr:openWorktree', 'rel', 3)).rejects.toThrow('Chemin invalide')
+    for (const n of [0, -1, 1.5, '3', null, Number.MAX_SAFE_INTEGER + 1]) {
+      await expect(s.call('pr:openWorktree', '/r', n), String(n)).rejects.toThrow('Numéro de PR invalide')
+    }
   })
 
   it('watches an auto-merge with its box, and stops with null', async () => {

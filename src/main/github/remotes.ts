@@ -28,6 +28,17 @@ export async function githubRemotes(repo: string): Promise<RepoSlug[]> {
   })
 }
 
+/** The name of the first remote of `repo` pointing to the GitHub repo `slug`; null when none does. */
+export async function remoteNameFor(repo: string, slug: RepoSlug): Promise<string | null> {
+  const out = await git(repo, ['config', '--get-regexp', '^remote\\..*\\.url$'], { okCodes: [1] })
+  for (const line of out.split('\n')) {
+    const sp = line.indexOf(' ')
+    const remote = parseGithubRemote(sp < 0 ? '' : line.slice(sp + 1).trim())
+    if (remote && sameRepo(remote, slug)) return line.slice('remote.'.length, sp - '.url'.length)
+  }
+  return null
+}
+
 /** Each PR with the first open repo (in `locals`' order) whose remotes include its base; null when none does. */
 export function attachRepos(prs: ReviewQueuePr[], locals: LocalRepo[]): ReviewQueueItem[] {
   return prs.map((pr) => ({ ...pr, repo: locals.find((l) => l.remotes.some((r) => sameRepo(r, pr)))?.repo ?? null }))

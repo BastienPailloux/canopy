@@ -25,6 +25,12 @@ describe('fakeGateway', () => {
     await expect(g.remoteTip('/r', 'other')).rejects.toThrow()
   })
 
+  it('gives the head of its PR only', async () => {
+    const g = fakeGateway({ file })
+    expect(await g.prHead('/r', 87)).toEqual({ number: 87, title: 'feat(products): look up passports by GTIN', head: 'feat/gtin-lookup', base: 'main', fork: false, repo: { owner: 'acme', name: 'passports' } })
+    await expect(g.prHead('/r', 88)).rejects.toThrow()
+  })
+
   it('applies a comment and logs it', async () => {
     const logFile = join(tmp(), 'log')
     const g = fakeGateway({ file, logFile })
