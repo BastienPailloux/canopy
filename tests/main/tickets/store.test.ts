@@ -283,4 +283,81 @@ describe('TicketStore', () => {
       expect(listed.some((e) => e.kind === 'ticket' && e.ticket.parent === 'CAN-999')).toBe(true)
     })
   })
+
+  describe('blockedBy', () => {
+    it('creates and patches a ticket with blockers', async () => {
+      const a = await store.create(repo.path, fields())
+      const b = await store.create(repo.path, fields())
+      const c = await store.create(repo.path, fields({ blockedBy: [a.id] }))
+      expect((await store.get(repo.path, c.id)).blockedBy).toEqual([a.id])
+      await store.patch(repo.path, c.id, { blockedBy: [a.id, b.id] })
+      expect((await store.get(repo.path, c.id)).blockedBy).toEqual([a.id, b.id])
+    })
+
+    it('an empty list removes the blockers', async () => {
+      const a = await store.create(repo.path, fields())
+      const c = await store.create(repo.path, fields({ blockedBy: [a.id] }))
+      const t = await store.patch(repo.path, c.id, { blockedBy: [] })
+      expect(t.blockedBy).toBeUndefined()
+      expect(await readFile(join(dir(), `${c.id}.md`), 'utf8')).not.toContain('blockedBy')
+    })
+
+    it('drops duplicates on write', async () => {
+      const a = await store.create(repo.path, fields())
+      const c = await store.create(repo.path, fields({ blockedBy: [a.id, a.id] }))
+      expect(c.blockedBy).toEqual([a.id])
+    })
+
+    it('refuses the ticket itself', async () => {
+      const a = await store.create(repo.path, fields())
+      await expect(store.patch(repo.path, a.id, { blockedBy: [a.id] })).rejects.toThrow('Un ticket ne peut pas se bloquer lui-même')
+    })
+
+    it('refuses a missing or unreadable blocker', async () => {
+      await expect(store.create(repo.path, fields({ blockedBy: ['CAN-99'] }))).rejects.toThrow('Bloquant introuvable : CAN-99')
+      await writeFile(join(dir(), 'CAN-98.md'), 'pas un ticket')
+      await expect(store.create(repo.path, fields({ blockedBy: ['CAN-98'] }))).rejects.toThrow('Bloquant illisible : CAN-98')
+    })
+
+    it('refuses an invalid id', async () => {
+      await expect(store.create(repo.path, fields({ blockedBy: ['nope'] }))).rejects.toThrow('Identifiant de ticket invalide : nope')
+    })
+
+    it('refuses a direct cycle', async () => {
+      const a = await store.create(repo.path, fields())
+      const b = await store.create(repo.path, fields({ blockedBy: [a.id] }))
+      await expect(store.patch(repo.path, a.id, { blockedBy: [b.id] })).rejects.toThrow(`Ce blocage créerait une boucle : ${b.id}`)
+      expect((await store.get(repo.path, a.id)).blockedBy).toBeUndefined()
+    })
+
+    it('refuses a longer cycle', async () => {
+      const a = await store.create(repo.path, fields())
+      const b = await store.create(repo.path, fields({ blockedBy: [a.id] }))
+      const c = await store.create(repo.path, fields({ blockedBy: [b.id] }))
+      await expect(store.patch(repo.path, a.id, { blockedBy: [c.id] })).rejects.toThrow(`Ce blocage créerait une boucle : ${c.id}`)
+    })
+
+    it('refuses at creation a cycle through a hand-written ticket naming the future id', async () => {
+      const a = await store.create(repo.path, fields())
+      await writeFile(join(dir(), `${a.id}.md`), raw(a.id, 'CAN-1').replace(/parent: CAN-1\n/, 'blockedBy: [CAN-2]\n'))
+      await expect(store.create(repo.path, fields({ blockedBy: [a.id] }))).rejects.toThrow(`Ce blocage créerait une boucle : ${a.id}`)
+    })
+
+    it('two concurrent patches cannot close a cycle together', async () => {
+      const a = await store.create(repo.path, fields())
+      const b = await store.create(repo.path, fields())
+      const results = await Promise.allSettled([
+        store.patch(repo.path, a.id, { blockedBy: [b.id] }),
+        store.patch(repo.path, b.id, { blockedBy: [a.id] }),
+      ])
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    })
+
+    it('a patch without blockedBy keeps the blockers', async () => {
+      const a = await store.create(repo.path, fields())
+      const c = await store.create(repo.path, fields({ blockedBy: [a.id] }))
+      await store.patch(repo.path, c.id, { title: 'Autre' })
+      expect((await store.get(repo.path, c.id)).blockedBy).toEqual([a.id])
+    })
+  })
 })

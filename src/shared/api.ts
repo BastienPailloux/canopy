@@ -5,7 +5,7 @@ import type { Activity, BaseRef, ChangedFile, ClaudeAccount, Location, Permissio
 import type { CaptureKind } from './capture'
 import type { DepsReport } from './deps'
 import type { ShortcutContext } from './shortcuts'
-import type { LaunchCandidate, LaunchRequest, LaunchTarget, TemplateFields, TemplateList, Ticket, TicketFields, TicketListEntry, TicketPatch, TicketTemplate } from './tickets'
+import type { BlockersInfo, LaunchCandidate, LaunchRequest, LaunchTarget, TemplateFields, TemplateList, Ticket, TicketFields, TicketListEntry, TicketPatch, TicketTemplate } from './tickets'
 import type { WorktreeGroups } from './worktreeGroups'
 import type { Workflow } from './workflows'
 import type { ReleaseNotes, Stash, UpdateState } from './update'
@@ -284,6 +284,13 @@ export interface CanopyApi {
    * A failed launch writes nothing in the ticket. A relaunch replaces the linked branch.
    */
   launchTicket(repo: string, req: LaunchRequest): Promise<{ worktree: string; ticket: Ticket }>
+  /**
+   * The state of each blocker of ticket `id` (PR read with gh; unreadable means active) and, when open PRs lifted them,
+   * the branch to stack the launch on. A launch without `force` is refused while one is active.
+   */
+  ticketBlockers(repo: string, id: string): Promise<BlockersInfo>
+  /** Ids of the tickets of `repo` with at least one active blocker. */
+  blockedTickets(repo: string): Promise<string[]>
   /** Watches the tickets of `repo` for this window, and no other repo: emits `tickets:changed` `{ repo }` (main root). */
   watchTickets(repo: string): Promise<void>
   /**

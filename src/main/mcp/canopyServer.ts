@@ -14,7 +14,8 @@ const DESCRIPTIONS: Record<CanopyToolName, string> = {
     'Done and canceled tickets are left out unless `includeDone`. Always search here before creating a ticket, to avoid a duplicate, ' +
     'then open the candidates with `get_ticket`: Linear rows carry no description.',
   get_ticket:
-    `Reads one ticket in full: description, parent, children, linked mockups, and for Linear the statuses and labels of its team. ${KEY} ` +
+    `Reads one ticket in full: description, parent, children, \`blockedBy\` (tickets to finish first) and \`blocks\` (tickets waiting for this one), ` +
+    `linked mockups, and for Linear the statuses and labels of its team. ${KEY} ` +
     'Linked mockups are claude.ai artifacts: read them with the `Artifact` tool and compare them with the ticket and the code. ' +
     'A mockup may be outdated or not feasible: report a mismatch in the conversation, write it in the ticket if useful, ' +
     'and never edit a mockup unless the user asks.',
@@ -28,7 +29,8 @@ const DESCRIPTIONS: Record<CanopyToolName, string> = {
     'else the one named by `team` (Linear team name), which is required when the user has no assigned Linear issue and no parent is given. Returns the new key.',
   update_ticket:
     `Changes the given fields of a ticket. ${KEY} \`description\` is the full wanted text, not a diff; \`labels\` is the full wanted set. ` +
-    '`parent` (a key, or null to detach) is for local tickets only. Linear edits are queued and sent like the user\'s; the result says if they were sent. ' +
+    '`parent` (a key, or null to detach) and `blockedBy` (the full wanted set of local keys, [] to clear) are for local tickets only. ' +
+    'Linear edits are queued and sent like the user\'s; the result says if they were sent. ' +
     'Only Linear issues assigned to the user or created in this session can be changed.',
   link_mockup:
     'Links a mockup (id or claude.ai artifact URL, added to the registry if new) to a local ticket, unlinks it with `ticket: null`, ' +
@@ -59,6 +61,7 @@ const SHAPES = {
     labels: z.array(z.string()).optional(),
     status: z.string().optional(),
     parent: z.string().nullable().optional().describe('Key of the parent ticket, same source.'),
+    blockedBy: z.array(z.string()).optional().describe('Local tickets only: keys of the local tickets to finish first.'),
     team: z.string().optional().describe('Linear team name: required when the user has no assigned Linear issue and no parent is given.'),
   },
   update_ticket: {
@@ -69,6 +72,7 @@ const SHAPES = {
     priority: z.enum(PRIORITIES as [string, ...string[]]).optional(),
     labels: z.array(z.string()).optional().describe('Full wanted set.'),
     parent: z.string().nullable().optional().describe('Local parent key, or null to detach. Local tickets only.'),
+    blockedBy: z.array(z.string()).optional().describe('Full wanted set of local blocker keys, [] to clear. Local tickets only.'),
   },
   link_mockup: {
     mockup: z.string().describe('Mockup id or claude.ai artifact URL.'),

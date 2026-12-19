@@ -32,6 +32,7 @@ export const MAX_DESCRIPTION = 100_000
 export const MAX_SUBTASKS = 200
 export const MAX_LABELS = 20
 export const MAX_LABEL = 50
+export const MAX_BLOCKED_BY = 50
 
 export interface Subtask { title: string; done: boolean }
 
@@ -47,6 +48,8 @@ export interface TicketFields {
   base?: string
   /** Local id of the parent ticket. */
   parent?: string
+  /** Local ids of the tickets this one waits for. What it blocks is never stored: `blocksOf` reads it from the others. */
+  blockedBy?: string[]
 }
 
 export interface Ticket extends TicketFields {
@@ -104,7 +107,66 @@ export function launchPrompt(t: Ticket, parent?: Pick<Ticket, 'id' | 'title'>): 
 /** Where a launch puts the ticket's branch: a new worktree, or a free existing one. Both start it from `base`. */
 export type LaunchTarget = { kind: 'new'; base: string } | { kind: 'existing'; worktree: string; base: string }
 
-export interface LaunchRequest { id: string; branch: string; target: LaunchTarget; setInProgress: boolean }
+/** `force`: launch even while a blocker is active (main refuses it otherwise). */
+export interface LaunchRequest { id: string; branch: string; target: LaunchTarget; setInProgress: boolean; force?: boolean }
+
+const idNumber = (id: string): number => Number(id.slice(id.lastIndexOf('-') + 1))
+
+/** Ids of the tickets that `id` blocks: those naming it in their `blockedBy`, in the order of their numbers. */
+export function blocksOf(id: string, tickets: Pick<Ticket, 'id' | 'blockedBy'>[]): string[] {
+  return tickets.filter((t) => t.blockedBy?.includes(id)).map((t) => t.id).sort((a, b) => idNumber(a) - idNumber(b))
+}
+
+/** Whether `id` waiting for `blocker` would close a loop: `blocker` already waits, directly or not, for `id`. */
+export function wouldCycle(id: string, blocker: string, tickets: Pick<Ticket, 'id' | 'blockedBy'>[]): boolean {
+  const by = new Map(tickets.map((t) => [t.id, t.blockedBy ?? []]))
+  const seen = new Set<string>()
+  const stack = [blocker]
+  while (stack.length) {
+    const cur = stack.pop() as string
+    if (cur === id) return true
+    if (seen.has(cur)) continue
+    seen.add(cur)
+    stack.push(...(by.get(cur) ?? []))
+  }
+  return false
+}
+
+/**
+ * Why a blocker blocks, or why not. Lifted: its branch has an open or merged PR, or it is done (or gone: archived).
+ * Active: no branch, no PR, a PR closed unmerged, or a PR state that could not be read (`unknown`, active by caution).
+ */
+export type BlockerReason = 'done' | 'missing' | 'pr-open' | 'pr-merged' | 'no-branch' | 'no-pr' | 'pr-closed' | 'unknown'
+
+export interface Blocker {
+  id: string
+  title?: string
+  state: 'active' | 'lifted'
+  reason: BlockerReason
+  branch?: string
+}
+
+/** What the launch panel shows of a ticket's blockers, and the branch to stack on when open PRs lifted them. */
+export interface BlockersInfo { blockers: Blocker[]; stackOn: { branch: string; ticket: string } | null }
+
+/** The words around the blocker's id in its line, so the launch panel can make the id a link. */
+export function blockerParts(reason: BlockerReason): [before: string, after: string] {
+  switch (reason) {
+    case 'unknown': return ['Impossible de vérifier la PR de ', '']
+    case 'pr-closed': return ['Bloqué par ', ' : PR fermée sans merge']
+    case 'pr-open': return ['', ' : PR ouverte']
+    case 'pr-merged': return ['', ' : PR mergée']
+    case 'done': return ['', ' : terminé']
+    case 'missing': return ['', ' : introuvable']
+    default: return ['Bloqué par ', ' : pas encore de PR']
+  }
+}
+
+/** The line the launch shows for a blocker, and main's refusal. */
+export function blockerMessage(b: Pick<Blocker, 'id' | 'reason'>): string {
+  const [before, after] = blockerParts(b.reason)
+  return `${before}${b.id}${after}`
+}
 
 /**
  * A worktree a launch could use. Not `free`: the main checkout, or a session there is working or waiting.

@@ -14,6 +14,8 @@ export interface Row {
   pending: boolean
   /** Local id of the parent ticket. */
   parent?: string
+  /** A local ticket with at least one active blocker. */
+  blocked?: boolean
   /** ISO date of the last change, empty when unknown. */
   updated: string
 }
@@ -28,15 +30,17 @@ export interface Filters {
 export const NO_FILTERS: Filters = { status: 'all', source: 'all', priority: 'all', query: '' }
 
 /**
- * Local tickets then Linear issues. An issue whose status is hidden (canceled, duplicate) is left out, unless main keeps
+ * Local tickets then Linear issues, local ones in `blocked` flagged. An issue whose status is hidden (canceled, duplicate) is left out, unless main keeps
  * it (`kept`: launched) or it has an unsent edit: then it shows in Terminé with its Linear status name (`listGroup`).
  */
-export function mergeRows(local: TicketListEntry[], linear: LinearIssue[], pendingIds: Set<string>, kept: Set<string> = new Set()): Row[] {
+export function mergeRows(
+  local: TicketListEntry[], linear: LinearIssue[], pendingIds: Set<string>, kept: Set<string> = new Set(), blocked: Set<string> = new Set()
+): Row[] {
   const rows: Row[] = []
   for (const e of local) {
     if (e.kind !== 'ticket') continue
     const t = e.ticket
-    rows.push({ key: ticketKey('local', t.id), source: 'local', id: t.id, title: t.title, status: t.status, priority: t.priority, labels: t.labels, pending: false, updated: t.updated, ...(t.parent ? { parent: t.parent } : {}) })
+    rows.push({ key: ticketKey('local', t.id), source: 'local', id: t.id, title: t.title, status: t.status, priority: t.priority, labels: t.labels, pending: false, updated: t.updated, ...(t.parent ? { parent: t.parent } : {}), ...(blocked.has(t.id) ? { blocked: true } : {}) })
   }
   for (const i of linear) {
     const status = listGroup(i.status, kept.has(i.id) || pendingIds.has(i.id))

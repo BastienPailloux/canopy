@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { PRIORITY_LABEL, ticketKey, type LaunchTarget, type Ticket } from '../../shared/tickets'
+import { blockerParts, PRIORITY_LABEL, ticketKey, type Blocker, type BlockersInfo, type LaunchTarget, type Ticket } from '../../shared/tickets'
 import { useMockups } from '../mockups/mockupStore'
 import { useApp } from '../store'
 import { linearBranchName, type LinearIssue } from '../../shared/linear'
+import { blockersStamp, forceConfirmText } from './blockersModel'
 import { defaultBranchName, runLaunch, runLinearLaunch } from './launchFlow'
 import { LaunchWhere } from './LaunchWhere'
+import { useTickets } from './ticketStore'
 import type { RepoRefs } from './TicketsScreen'
 
 /** Where and how to launch `ticket`: a new worktree or a free existing one, the branch name, then one click. */
@@ -26,16 +28,23 @@ export function LaunchPanel(props: { repo: string; ticket?: Ticket; issue?: Line
   const launchBtn = useRef<HTMLButtonElement>(null)
   const inFlight = useRef(false)
   const branch = name.trim()
-  const canLaunch = !busy && target !== null
+  const blockers = useBlockers(repo, props.ticket)
+  const held = blockers.checking || blockers.active.length > 0
+  const canLaunch = !busy && target !== null && !held
+  const canForce = !busy && target !== null && !blockers.checking && blockers.active.length > 0
 
-  const launch = async (): Promise<void> => {
-    if (!canLaunch || !target || inFlight.current) return
+  const launch = async (force = false): Promise<void> => {
+    if (!(force ? canForce : canLaunch) || !target || inFlight.current) return
+    if (force && !window.confirm(forceConfirmText(ticket.id, blockers.active))) return
     inFlight.current = true
     setBusy(true)
     setError(null)
     try {
       if (isLinear) await runLinearLaunch(repo, { id: ticket.id, branch, target }, { startClaude })
-      else await runLaunch(repo, { id: ticket.id, branch, target, setInProgress: inProgress }, { startClaude, mockups: joinMockups ? mockups : [] })
+      else {
+        await runLaunch(repo, { id: ticket.id, branch, target, setInProgress: inProgress, ...(force ? { force } : {}) },
+          { startClaude, mockups: joinMockups ? mockups : [] })
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setBusy(false)
@@ -75,7 +84,9 @@ export function LaunchPanel(props: { repo: string; ticket?: Ticket; issue?: Line
         <button className="link" onClick={() => useApp.getState().setOpenTicket(openKey)}>Voir et modifier le ticket</button>
       </div>
 
-      <LaunchWhere repo={repo} refs={refs} branch={name} onBranch={setName} onTarget={setTarget} />
+      {blockers.shown && <BlockersNote state={blockers} />}
+
+      <LaunchWhere repo={repo} refs={refs} branch={name} onBranch={setName} onTarget={setTarget} stackOn={blockers.info?.stackOn?.branch} />
 
       <section className="launch-checks">
         <label className="check">
@@ -100,7 +111,75 @@ export function LaunchPanel(props: { repo: string; ticket?: Ticket; issue?: Line
         <button ref={launchBtn} className="primary launch-go" disabled={!canLaunch} onClick={() => void launch()}>
           {busy ? 'Lancement…' : <>Lancer <span className="mono">{ticket.id}</span> <kbd>⌘↵</kbd></>}
         </button>
+        {blockers.active.length > 0 && (
+          <button className="secondary launch-force" disabled={!canForce} onClick={() => void launch(true)}>Lancer quand même</button>
+        )}
       </div>
     </div>
+  )
+}
+
+interface BlockersState {
+  /** The ticket has blockers: the panel says what they are. */
+  shown: boolean
+  checking: boolean
+  info: BlockersInfo | null
+  /** Blockers that hold the launch; all of them, as unknown, when they could not be read. */
+  active: Pick<Blocker, 'id' | 'reason'>[]
+  error: string | null
+}
+
+const NONE: BlockersState = { shown: false, checking: false, info: null, active: [], error: null }
+
+/** The blockers of a local ticket, read from main again when what decides them changes (a blocker launched, done…). */
+function useBlockers(repo: string, ticket: Ticket | undefined): BlockersState {
+  const entries = useTickets((s) => s.entries)
+  const stamp = useMemo(() => blockersStamp(entries), [entries])
+  const ids = ticket?.blockedBy ?? []
+  // A result answers for these blockers in this state of the tickets: any change makes it stale until read again.
+  const key = ids.length ? `${ids.join(',')}\0${stamp}` : ''
+  const [state, setState] = useState<{ key: string; info: BlockersInfo | null; error: string | null } | null>(null)
+  useEffect(() => {
+    if (!ticket || key === '') return
+    let live = true
+    window.canopy.ticketBlockers(repo, ticket.id).then(
+      (info) => { if (live) setState({ key, info, error: null }) },
+      (e: unknown) => { if (live) setState({ key, info: null, error: e instanceof Error ? e.message : String(e) }) }
+    )
+    return () => { live = false }
+  }, [repo, ticket?.id, key])
+  if (!ticket || key === '') return NONE
+  // Stale (other blockers, or a blocker changed since): checking again, launch held meanwhile.
+  if (!state || state.key !== key) return { shown: true, checking: true, info: null, active: [], error: null }
+  const active = state.info
+    ? state.info.blockers.filter((b) => b.state === 'active')
+    : ids.map((id) => ({ id, reason: 'unknown' as const }))
+  return { shown: true, checking: false, info: state.info, active, error: state.error }
+}
+
+/** What holds the launch, each blocker's id a link to it; or, all lifted, where the launch stacks. */
+function BlockersNote({ state }: { state: BlockersState }): React.JSX.Element {
+  const open = (id: string): void => useApp.getState().setOpenTicket(ticketKey('local', id))
+  const stack = state.info?.stackOn
+  return (
+    <section className="launch-blockers" aria-label="Bloquants" data-testid="launch-blockers">
+      {state.checking && <p className="launch-muted">Vérification des bloquants…</p>}
+      {state.error && <p className="launch-blocked">Bloquants illisibles : {state.error}</p>}
+      {state.active.map((b) => {
+        const [before, after] = blockerParts(b.reason)
+        return (
+          <p key={b.id} className="launch-blocked" role="alert">
+            {before}<button className="link" onClick={() => open(b.id)}>{b.id}</button>{after}
+          </p>
+        )
+      })}
+      {!state.checking && state.active.length === 0 && (
+        <p className="launch-muted">
+          {stack
+            ? <>Bloquants levés : la PR de {stack.ticket} est ouverte, le lancement part de <span className="mono">{stack.branch}</span>.</>
+            : 'Bloquants levés.'}
+        </p>
+      )}
+    </section>
   )
 }

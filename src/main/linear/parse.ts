@@ -1,4 +1,4 @@
-import { priorityFromValue, type LinearComment, type LinearIssue, type LinearStatus, type LinearStatusType, type LinearUser } from '../../shared/linear'
+import { priorityFromValue, type LinearComment, type LinearIssue, type LinearRelation, type LinearStatus, type LinearStatusType, type LinearUser } from '../../shared/linear'
 
 /** Minimal shape of an MCP `CallToolResult` (the SDK is not a dependency yet). */
 export interface CallToolResult { content: { type: string; text?: string }[]; isError?: boolean }
@@ -23,6 +23,12 @@ export const ISSUE_FIELDS: string[] = [
   'id', 'uuid', 'title', 'description', 'priority', 'url', 'updatedAt', 'status', 'statusType',
   'labels', 'assignee', 'assigneeId', 'parentId', 'team', 'teamId', 'cycleId', 'project',
 ]
+
+/**
+ * The editor's read: the issue and its relations. Their shape was not captured (no relation in the reference workspace):
+ * `relationsOf` reads the likeliest one, the names `save_issue` takes, and leaves anything else out without failing.
+ */
+export const DETAIL_FIELDS: string[] = [...ISSUE_FIELDS, 'relations']
 
 /** A list row: the issue without its description, which only the editor and the launch read (`get_issue`). */
 export const LIST_FIELDS: string[] = ISSUE_FIELDS.filter((f) => f !== 'description')
@@ -83,6 +89,28 @@ function statusOf(tool: string, o: Record<string, unknown>): LinearIssue['status
   return { id: null, name: str(tool, o, 'status'), type: type as LinearStatusType }
 }
 
+/** One end of a relation: an identifier, or an object with `id` (or `identifier`) and maybe a `title`. */
+function relationEnd(v: unknown): LinearRelation | null {
+  if (isString(v) && v) return { id: v, title: null }
+  if (!isObject(v)) return null
+  const id = isString(v.identifier) && v.identifier ? v.identifier : isString(v.id) && v.id ? v.id : null
+  return id ? { id, title: isString(v.title) ? v.title : null } : null
+}
+
+function relationList(v: unknown): LinearRelation[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const out = v.map(relationEnd)
+  return out.every((r) => r !== null) ? (out as LinearRelation[]) : undefined
+}
+
+/** `blocks` / `blockedBy` of a `relations` object; a shape not understood gives nothing rather than an error. */
+function relationsOf(v: unknown): Pick<LinearIssue, 'blocks' | 'blockedBy'> {
+  if (!isObject(v)) return {}
+  const blocks = relationList(v.blocks)
+  const blockedBy = relationList(v.blockedBy)
+  return { ...(blocks ? { blocks } : {}), ...(blockedBy ? { blockedBy } : {}) }
+}
+
 function issueOf(tool: string, v: unknown): LinearIssue {
   const o = obj(tool, v, 'issue')
   const priority = o.priority
@@ -117,6 +145,7 @@ function issueOf(tool: string, v: unknown): LinearIssue {
     cycle: nullableStr(tool, o, 'cycleId'),
     project,
     updatedAt: str(tool, o, 'updatedAt'),
+    ...relationsOf(o.relations),
   }
 }
 

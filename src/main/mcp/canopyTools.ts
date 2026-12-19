@@ -5,9 +5,9 @@ import type { LinearSync } from '../linear/sync'
 import type { MockupStore } from '../mockups/store'
 import type { TicketStore } from '../tickets/store'
 import { parseFields } from '../tickets/ticketIpc'
-import { STATUSES, templateContent, TICKET_ID_RE, ticketKey, type Ticket, type TicketKey, type TicketSource } from '../../shared/tickets'
+import { blocksOf, STATUSES, templateContent, TICKET_ID_RE, ticketKey, type Ticket, type TicketKey, type TicketSource } from '../../shared/tickets'
 import { MOCKUP_ID_RE, MOCKUP_STATUSES, parseArtifactUrl, type Mockup, type MockupStatus } from '../../shared/mockups'
-import { LINEAR_ID_RE, LINEAR_MAX_LABEL, LINEAR_MAX_LABELS, LINEAR_MAX_TITLE, type LinearChange, type LinearIssue, type SaveResult } from '../../shared/linear'
+import { LINEAR_ID_RE, LINEAR_MAX_LABEL, LINEAR_MAX_LABELS, LINEAR_MAX_TITLE, type LinearChange, type LinearIssue, type LinearRelation, type SaveResult } from '../../shared/linear'
 import { LinearFormatError } from '../linear/parse'
 
 export type CanopyToolName = 'list_tickets' | 'get_ticket' | 'list_mockups' | 'create_ticket' | 'update_ticket' | 'link_mockup'
@@ -59,6 +59,10 @@ function linearRow(i: LinearIssue) {
     key: ticketKey('linear', i.id), title: i.title, status: i.status.name, priority: i.priority, labels: i.labels,
     ...(i.parentId ? { parent: ticketKey('linear', i.parentId) } : {}),
   }
+}
+
+function relationRow(r: LinearRelation) {
+  return { key: ticketKey('linear', r.id), ...(r.title !== null ? { title: r.title } : {}) }
 }
 
 function mockupRow(m: Mockup) {
@@ -128,6 +132,11 @@ export function createCanopyTools(deps: CanopyToolDeps): Record<CanopyToolName, 
       deps.tickets.children(repoRoot, id),
       mockupsOf().then((m) => { all = m }, (e) => { mockupsError = e instanceof Error ? e.message : String(e) }),
     ])
+    const live = (await deps.tickets.list(repoRoot)).flatMap((e) => (e.kind === 'ticket' ? [e.ticket] : []))
+    const brief = (bid: string) => {
+      const o = live.find((x) => x.id === bid)
+      return { key: ticketKey('local', bid), ...(o ? { title: o.title, status: o.status } : { missing: true as const }) }
+    }
     let parent: { key: TicketKey; title?: string; missing?: true } | undefined
     if (t.parent) {
       const key = ticketKey('local', t.parent)
@@ -139,6 +148,8 @@ export function createCanopyTools(deps: CanopyToolDeps): Record<CanopyToolName, 
       ...(t.branch ? { branch: t.branch } : {}), ...(t.worktree ? { worktree: t.worktree } : {}), ...(t.base ? { base: t.base } : {}),
       ...(parent ? { parent } : {}),
       children: kids.map((c) => ({ key: ticketKey('local', c.id), title: c.title, status: c.status })),
+      blockedBy: (t.blockedBy ?? []).map(brief),
+      blocks: blocksOf(t.id, live).map(brief),
       mockups: all.filter((m) => m.ticket === t.id).map(({ id: mid, title, url, kind, status }) => ({ id: mid, title, url, kind, status })),
       ...(mockupsError ? { mockupsError } : {}),
       created: t.created, updated: t.updated,
@@ -160,6 +171,8 @@ export function createCanopyTools(deps: CanopyToolDeps): Record<CanopyToolName, 
       assignee: issue.assignee?.name ?? null,
       ...(issue.parentId ? { parent: ticketKey('linear', issue.parentId) } : {}),
       children: issue.children.map((c) => ({ key: ticketKey('linear', c.id), title: c.title, status: c.status.name })),
+      blockedBy: (issue.blockedBy ?? []).map(relationRow),
+      blocks: (issue.blocks ?? []).map(relationRow),
       statuses: options.statuses.map((s) => s.name), availableLabels: options.labels,
       ...(edit ? { pending: true } : {}),
     }
@@ -198,6 +211,19 @@ export function createCanopyTools(deps: CanopyToolDeps): Record<CanopyToolName, 
     if (k.source !== 'local') throw new Error('Le parent doit venir de la même source que le ticket.')
     return k.id
   }
+
+  /** Local ids of blockers given as keys; an empty list clears them. The store checks they exist and close no loop. */
+  function localBlockers(v: unknown): string[] | undefined {
+    if (v === undefined) return undefined
+    if (!Array.isArray(v)) throw new Error('Bloquants invalide')
+    return v.map((x) => {
+      const k = parseKey(x as string)
+      if (k.source !== 'local') throw new Error('Un bloquant doit être un ticket local.')
+      return k.id
+    })
+  }
+
+  const LINEAR_RELATIONS = 'Les relations de blocage Linear ne se changent pas depuis Canopy.'
 
   function fieldsOf(args: Args): Record<string, unknown> {
     const raw: Record<string, unknown> = {}
@@ -330,11 +356,15 @@ export function createCanopyTools(deps: CanopyToolDeps): Record<CanopyToolName, 
   }
 
   async function createTicket(args: Args) {
-    if (args.source === 'linear') return createLinear(args)
+    if (args.source === 'linear') {
+      if (args.blockedBy !== undefined) throw new Error(LINEAR_RELATIONS)
+      return createLinear(args)
+    }
     if (args.source !== 'local') throw new Error('Source inconnue : local ou linear attendu.')
     checkStatus(args.status)
     const parent = localParent(args.parent)
-    const f = parseFields({ ...fieldsOf(args), ...(parent ? { parent } : {}) })
+    const blockedBy = localBlockers(args.blockedBy)
+    const f = parseFields({ ...fieldsOf(args), ...(parent ? { parent } : {}), ...(blockedBy ? { blockedBy } : {}) })
     if (typeof f.title !== 'string') throw new Error('Titre invalide')
     // What Claude leaves out comes from the default template, as for a ticket the user creates.
     const base = templateContent(await deps.tickets.defaultTemplate(repoRoot))
@@ -344,10 +374,14 @@ export function createCanopyTools(deps: CanopyToolDeps): Record<CanopyToolName, 
 
   async function updateTicket(args: Args) {
     const { source, id } = parseKey(args.key as string)
-    if (source === 'linear') return updateLinear(id, args)
+    if (source === 'linear') {
+      if (args.blockedBy !== undefined) throw new Error(LINEAR_RELATIONS)
+      return updateLinear(id, args)
+    }
     checkStatus(args.status)
     const parent = localParent(args.parent)
-    const changes = parseFields(fieldsOf(args))
+    const blockedBy = localBlockers(args.blockedBy)
+    const changes = parseFields({ ...fieldsOf(args), ...(blockedBy ? { blockedBy } : {}) })
     if (parent === null) changes.parent = undefined
     else if (parent !== undefined) changes.parent = parent
     if (Object.keys(changes).length === 0) throw new Error('Rien à modifier.')
