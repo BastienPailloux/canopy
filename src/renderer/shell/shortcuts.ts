@@ -52,10 +52,10 @@ export interface ShortcutDeps {
   newTab: (cwd: string) => string
 }
 
-const VIEWS: Partial<Record<ShortcutId, View>> = { 'view-sessions': 'sessions', 'view-code': 'code', 'view-tickets': 'tickets', 'view-mockups': 'mockups', 'view-deps': 'deps' }
+const VIEWS: Partial<Record<ShortcutId, View>> = { 'view-sessions': 'sessions', 'view-code': 'code', 'view-tickets': 'tickets', 'view-mockups': 'mockups', 'view-deps': 'deps', 'view-review': 'review' }
 
 /** The screens with the worktree sidebar, hidden by Code in full screen; elsewhere the app shows the dialogs the sidebar would. */
-export const showsSidebar = (view: View, focus: boolean): boolean => view === 'sessions' || (view === 'code' && !focus)
+export const showsSidebar = (view: View, focus: boolean): boolean => view === 'sessions' || view === 'review' || (view === 'code' && !focus)
 
 /** ⌘B: Code in full screen and back. From another screen it shows Code in full screen. */
 function toggleCodeFocus(): void {

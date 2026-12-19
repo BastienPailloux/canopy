@@ -1,5 +1,5 @@
 export type ShortcutId =
-  | 'view-sessions' | 'view-code' | 'view-tickets' | 'view-mockups' | 'view-deps'
+  | 'view-sessions' | 'view-code' | 'view-tickets' | 'view-mockups' | 'view-deps' | 'view-review'
   | 'worktree-next' | 'worktree-previous'
   | 'new-worktree' | 'new-session' | 'new-ticket' | 'dictation' | 'capture-screenshot' | 'capture-recording'
   | 'code-focus'
@@ -24,6 +24,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'view-tickets', accelerator: 'CmdOrCtrl+3', label: 'Tickets', menu: 'go', needs: 'repo' },
   { id: 'view-mockups', accelerator: 'CmdOrCtrl+4', label: 'Maquettes', menu: 'go', needs: 'repo' },
   { id: 'view-deps', accelerator: 'CmdOrCtrl+5', label: 'Dépendances', menu: 'go', needs: 'repo' },
+  { id: 'view-review', accelerator: 'CmdOrCtrl+6', label: 'À relire', menu: 'go', needs: 'repo' },
   { id: 'worktree-next', accelerator: 'Ctrl+Tab', label: 'Worktree suivant', menu: 'go', needs: 'worktree' },
   { id: 'worktree-previous', accelerator: 'Ctrl+Shift+Tab', label: 'Worktree précédent', menu: 'go', needs: 'worktree' },
   { id: 'new-worktree', accelerator: 'CmdOrCtrl+Shift+N', label: 'Nouveau worktree…', menu: 'file', needs: 'repo' },
