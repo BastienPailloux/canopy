@@ -538,3 +538,38 @@ describe('AppStore workflows', () => {
     expect(s.workflows()[0].name).toBe('Finaliser le ticket')
   })
 })
+
+describe('reviewWorktrees', () => {
+  const mark = { root: '/r', owner: 'acme', name: 'web', number: 91, title: 'feat: dark mode', branch: 'pr/91-feat-dark-mode', fork: true }
+
+  it('remembers a review worktree across restarts, and forgets it with null', () => {
+    new AppStore(file).setReviewWorktree('/r/.worktrees/pr-91', mark)
+    expect(new AppStore(file).reviewWorktrees()).toEqual({ '/r/.worktrees/pr-91': mark })
+    new AppStore(file).setReviewWorktree('/r/.worktrees/pr-91', null)
+    expect(new AppStore(file).reviewWorktrees()).toEqual({})
+  })
+
+  it('drops malformed marks when reading the file, keeping the others', () => {
+    writeFileSync(file, JSON.stringify({ reviewWorktrees: {
+      rel: mark, '/a': { ...mark, number: 0 }, '/b': { ...mark, branch: undefined }, '/c': { ...mark, fork: 'yes' }, '/ok': mark
+    } }))
+    expect(new AppStore(file).reviewWorktrees()).toEqual({ '/ok': mark })
+  })
+
+  it('hands out a copy', () => {
+    const s = new AppStore(file)
+    s.setReviewWorktree('/w', mark)
+    delete s.reviewWorktrees()['/w']
+    expect(s.reviewWorktrees()['/w']).toEqual(mark)
+  })
+})
+
+describe('forgetPorts', () => {
+  it('frees the ports of a worktree, for good', () => {
+    const s = new AppStore(file)
+    s.setPorts('/w', { web: 4100 })
+    s.setPorts('/v', { web: 4101 })
+    s.forgetPorts('/w')
+    expect(new AppStore(file).ports).toEqual({ '/v': { web: 4101 } })
+  })
+})

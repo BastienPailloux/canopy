@@ -44,6 +44,20 @@ export interface ReviewQueue {
   error: string | null
 }
 
+/** A worktree « Tester » created for a PR under review: what its cleanup needs once the review is over. */
+export interface ReviewMark {
+  /** Main checkout of its repo. */
+  root: string
+  /** The PR's base repo, on GitHub. */
+  owner: string
+  name: string
+  number: number
+  title: string
+  /** Its local branch: `pr/<n>-…` for a fork. */
+  branch: string
+  fork: boolean
+}
+
 /** Shown instead of the list when gh is missing or logged out. */
 export const GH_LOGIN_HINT = 'Connecte gh avec gh auth login'
 
