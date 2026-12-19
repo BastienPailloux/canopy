@@ -21,7 +21,7 @@ import { openExternalUrl } from './externalLinks'
 import { isAncestor, resolveCompareRef } from './git/refs'
 import { cachedBaseRef, cachedWorktrees, clearSharedReads, Coalescer, setBaseOverride, TtlCache } from './git/sharedReads'
 import { worktreeStats } from './git/diff'
-import { OrphanTracker, removeAndStop, type LiveProcesses } from './worktreeLife'
+import { forgetWorktree, OrphanTracker, removeAndStop, type LiveProcesses } from './worktreeLife'
 import { createWorktree, ignoredWork, listWorktrees, mainWorktreeRoot, removalRisks, removeWorktree } from './git/worktrees'
 import { currentBranch, dirtyCount, hasSetAsideChanges, switchableBranches, switchBranch } from './git/switchBranch'
 import { parseUnsaved, type UnsavedCounts } from './quit'
@@ -31,7 +31,7 @@ import type { PrGateway } from './github/gateway'
 import { registerPrIpc } from './github/prIpc'
 import { localRepos, type LocalRepo } from './github/remotes'
 import { createReviewQueue, type ReviewQueueService } from './github/reviewQueue'
-import { finishedReviews } from './github/reviewCleanup'
+import { deleteReviewBranch, finishedReviews, removeReviewWorktree, risksBase } from './github/reviewCleanup'
 import { listDepsRepos } from './deps/depsIpc'
 import { createAutoMergeWatch } from './github/autoMergeWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './github/cleanup'
@@ -226,9 +226,7 @@ export function registerIpc(
   /** Removes a worktree, ends what ran there and forgets what the store kept for it. */
   const removeAndForget = async (repo: string, path: string, force: boolean): Promise<void> => {
     await removeAndStop(repo, path, force, live, removeWorktree)
-    store.forgetBranchHistory(path)
-    store.setAutoMerge(path, null)
-    store.setTabMerge(path, null)
+    forgetWorktree(store, path)
     clearSharedReads()
   }
   // PRs merged on GitHub outside the tab close their worktree, without a dialog.
@@ -470,7 +468,8 @@ export function registerIpc(
   ipcMain.handle('worktree:risks', async (_e, repo: unknown, path: unknown) => {
     assertPath(repo)
     assertPath(path)
-    const risks = await removalRisks(path, (await cachedBaseRef(repo)).ref)
+    const mark = Object.hasOwn(store.reviewWorktrees(), path) ? store.reviewWorktrees()[path] : undefined
+    const risks = await removalRisks(path, risksBase(mark, (await cachedBaseRef(repo)).ref))
     return { ...risks, sessions: live.sessions(path), terminals: live.terminals(path) }
   })
 
@@ -478,6 +477,15 @@ export function registerIpc(
     assertPath(repo)
     assertPath(path)
     await removeAndForget(repo, path, force === true)
+  })
+
+  ipcMain.handle('pr:removeReviewWorktree', async (_e, path: unknown, force: unknown) => {
+    assertPath(path)
+    await removeReviewWorktree({
+      marks: () => store.reviewWorktrees(), remove: removeAndForget,
+      deleteBranch: (root, branch) => deleteReviewBranch(root, branch).finally(clearSharedReads),
+      refresh: () => { void reviewQueue.refresh() }
+    }, path, force === true)
   })
 
   ipcMain.handle('worktree:switchInfo', async (_e, path: unknown) => {

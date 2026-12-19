@@ -1,4 +1,5 @@
 import type { OrphanedWorktree } from '../shared/api'
+import type { AppStore } from './appStore'
 import { isUnder, type Workspace, type Worktree } from '../shared/types'
 
 /** What runs in a worktree, whatever the repo: sessions and terminals only know their folder. */
@@ -7,6 +8,15 @@ export interface LiveProcesses {
   terminals: (cwd: string) => number
   stopSessions: (cwd: string) => void
   killTerminals: (cwd: string) => void
+}
+
+/** What the store keeps of a worktree, forgotten once it is removed: its ports may go to another one. */
+export function forgetWorktree(store: Pick<AppStore, 'forgetBranchHistory' | 'setAutoMerge' | 'setTabMerge' | 'forgetPorts' | 'setReviewWorktree'>, path: string): void {
+  store.forgetBranchHistory(path)
+  store.setAutoMerge(path, null)
+  store.setTabMerge(path, null)
+  store.forgetPorts(path)
+  store.setReviewWorktree(path, null)
 }
 
 /** Removes the worktree, then ends what ran there: they would sit in a folder that is gone. If git refuses, nothing stops. */

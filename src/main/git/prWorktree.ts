@@ -45,9 +45,11 @@ export function prBranchName(pr: PrHead): string {
   return slug === '' ? `pr/${pr.number}` : `pr/${pr.number}-${slug}`
 }
 
-const pullRef = (n: number): string => `refs/canopy/pull/${n}`
+/** Where the head of PR `n` is fetched. */
+export const pullRef = (n: number): string => `refs/canopy/pull/${n}`
 
-const isReviewBranch = async (root: string, branch: string): Promise<boolean> =>
+/** A branch Canopy made for a fork PR: never one of the user's own. */
+export const isReviewBranch = async (root: string, branch: string): Promise<boolean> =>
   (await git(root, ['config', '--get', `branch.${branch}.pushRemote`], { okCodes: [1] })).trim() === REVIEW_PUSH_REMOTE
 
 /** The local branch a fork PR was opened on before, whatever its title was then; never a branch of the user's own. */

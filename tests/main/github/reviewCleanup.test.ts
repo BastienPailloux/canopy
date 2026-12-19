@@ -1,7 +1,15 @@
-import { describe, expect, it } from 'vitest'
-import { finishedReviews } from '../../../src/main/github/reviewCleanup'
+import { execFile } from 'node:child_process'
+import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
+import { afterEach, describe, expect, it } from 'vitest'
+import { REVIEW_PUSH_REMOTE } from '../../../src/main/git/prWorktree'
+import { deleteReviewBranch, finishedReviews, removeReviewWorktree, risksBase } from '../../../src/main/github/reviewCleanup'
 import type { PrState } from '../../../src/shared/pr'
 import type { ReviewMark, ReviewQueuePr } from '../../../src/shared/reviewQueue'
+import { createRepo, type TestRepo } from '../../helpers/repo'
+
+const exec = promisify(execFile)
+const ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' }
 
 const mark = (number: number, over: Partial<ReviewMark> = {}): ReviewMark =>
   ({ root: '/r', owner: 'acme', name: 'web', number, title: `PR ${number}`, branch: `feat/${number}`, fork: false, ...over })
@@ -61,5 +69,89 @@ describe('finishedReviews', () => {
     const { done, forgotten } = run({ '/w/1': mark(1) }, { listed: null, states: { 1: 'merged' } })
     expect(await done).toEqual([])
     expect(forgotten).toEqual([])
+  })
+})
+
+describe('risksBase', () => {
+  it('counts a fork worktree commits from the PR head fetched, its branch having no upstream', () => {
+    expect(risksBase(mark(91, { fork: true }), 'origin/main')).toBe('refs/canopy/pull/91')
+    expect(risksBase(mark(5), 'origin/main')).toBe('origin/main')
+    expect(risksBase(undefined, 'origin/main')).toBe('origin/main')
+  })
+})
+
+describe('deleteReviewBranch', () => {
+  let repo: TestRepo | undefined
+  afterEach(async () => { await repo?.cleanup(); repo = undefined })
+  const git = async (args: string[]): Promise<string> => (await exec('git', args, { cwd: repo!.path, env: ENV })).stdout.trim()
+  const branches = (): Promise<string> => git(['branch', '--list', 'pr/*', '--format=%(refname:short)'])
+
+  it('deletes the branch of a fork PR, marked as Canopy made it', async () => {
+    repo = await createRepo()
+    await git(['branch', 'pr/91-dark-mode'])
+    await git(['config', 'branch.pr/91-dark-mode.pushRemote', REVIEW_PUSH_REMOTE])
+    expect(await deleteReviewBranch(repo.path, 'pr/91-dark-mode')).toBe(true)
+    expect(await branches()).toBe('')
+  })
+
+  it('never a branch without the mark: it may be my own', async () => {
+    repo = await createRepo()
+    await git(['branch', 'pr/91-mine'])
+    expect(await deleteReviewBranch(repo.path, 'pr/91-mine')).toBe(false)
+    expect(await branches()).toBe('pr/91-mine')
+  })
+
+  it('never a branch still open in a worktree', async () => {
+    repo = await createRepo()
+    await git(['branch', 'pr/91-dark-mode'])
+    await git(['config', 'branch.pr/91-dark-mode.pushRemote', REVIEW_PUSH_REMOTE])
+    await git(['worktree', 'add', join(dirname(repo.path), 'held'), 'pr/91-dark-mode'])
+    expect(await deleteReviewBranch(repo.path, 'pr/91-dark-mode')).toBe(false)
+    expect(await branches()).toBe('pr/91-dark-mode')
+  })
+})
+
+describe('removeReviewWorktree', () => {
+  const setup = (marks: Record<string, ReviewMark>) => {
+    const calls: unknown[][] = []
+    const d = {
+      marks: () => marks,
+      remove: async (repo: string, path: string, force: boolean) => { calls.push(['remove', repo, path, force]) },
+      deleteBranch: async (root: string, branch: string) => { calls.push(['deleteBranch', root, branch]); return true },
+      refresh: () => { calls.push(['refresh']) },
+    }
+    return { d, calls }
+  }
+
+  it('refuses a worktree not opened for a review, removing nothing', async () => {
+    const { d, calls } = setup({})
+    await expect(removeReviewWorktree(d, '/r/.worktrees/mine', false)).rejects.toThrow('pas été ouvert pour une relecture')
+    expect(calls).toEqual([])
+  })
+
+  it('removes a fork worktree in its own repo, then its pr/<n> branch, then reads the queue again', async () => {
+    const { d, calls } = setup({ '/r/.worktrees/pr-91': mark(91, { fork: true, branch: 'pr/91-dark-mode' }) })
+    await removeReviewWorktree(d, '/r/.worktrees/pr-91', true)
+    expect(calls).toEqual([['remove', '/r', '/r/.worktrees/pr-91', true], ['deleteBranch', '/r', 'pr/91-dark-mode'], ['refresh']])
+  })
+
+  it('keeps the branch of a PR of the same repo', async () => {
+    const { d, calls } = setup({ '/r/.worktrees/a': mark(5) })
+    await removeReviewWorktree(d, '/r/.worktrees/a', false)
+    expect(calls).toEqual([['remove', '/r', '/r/.worktrees/a', false], ['refresh']])
+  })
+
+  it('a removal git refuses deletes no branch', async () => {
+    const { d, calls } = setup({ '/w': mark(91, { fork: true }) })
+    d.remove = async () => { throw new Error('dirty') }
+    await expect(removeReviewWorktree(d, '/w', false)).rejects.toThrow('dirty')
+    expect(calls).toEqual([])
+  })
+
+  it('a branch git fails to delete does not undo the removal: the queue is read again all the same', async () => {
+    const { d, calls } = setup({ '/w': mark(91, { fork: true }) })
+    d.deleteBranch = async () => { throw new Error('locked') }
+    await removeReviewWorktree(d, '/w', false)
+    expect(calls).toEqual([['remove', '/r', '/w', false], ['refresh']])
   })
 })
