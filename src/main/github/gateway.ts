@@ -1,6 +1,8 @@
 import { isCopilot, type PrAction, type PrActResult, type MergeMethod, type PrOptions, type PrState, type PrSummary, type PrDetail } from '../../shared/pr'
 import { branchPrStates, runGh, type BranchPrState, type GhRunner } from '../git/pr'
-import { PR_QUERY, isObj, parsePrDetail, unreadable, viewerOf } from './query'
+import { homedir } from 'node:os'
+import type { ReviewQueuePr } from '../../shared/reviewQueue'
+import { PR_QUERY, REVIEW_QUEUE_QUERY, REVIEW_SEARCHES, isObj, parsePrDetail, parseReviewQueue, unreadable, viewerOf } from './query'
 
 /** Everything the PR tab asks GitHub. `ghGateway` in the app, a fake one in the e2e. */
 export interface PrGateway {
@@ -17,6 +19,8 @@ export interface PrGateway {
   remoteTip(cwd: string, branch: string): Promise<string>
   /** The state of every branch's latest PR in the repo of `repo`; null when gh cannot tell. */
   branchStates(repo: string): Promise<Map<string, BranchPrState> | null>
+  /** Open PRs, any repo, where the viewer is a requested reviewer or an assignee. */
+  reviewQueue(): Promise<ReviewQueuePr[]>
 }
 
 const FAILED_LOG_LINES = 20
@@ -300,6 +304,12 @@ export function ghGateway(run: GhRunner = runGh): PrGateway {
 
     branchStates(repo) {
       return branchPrStates(repo, run)
+    },
+
+    async reviewQueue() {
+      // Not tied to a repo: from home, gh asks its default host, not the one a repo's remote names.
+      const out = await gh(['api', 'graphql', '-f', `review=${REVIEW_SEARCHES.review}`, '-f', `assigned=${REVIEW_SEARCHES.assigned}`, '-f', `query=${REVIEW_QUEUE_QUERY}`], homedir())
+      return parseReviewQueue(json(out))
     },
   }
 }

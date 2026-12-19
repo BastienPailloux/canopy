@@ -1,0 +1,79 @@
+{
+  "data": {
+    "review": {
+      "issueCount": 3,
+      "nodes": [
+        {
+          "__typename": "PullRequest",
+          "number": 87,
+          "title": "feat(products): look up passports by GTIN",
+          "url": "https://github.com/acme/passports/pull/87",
+          "isDraft": false,
+          "updatedAt": "2026-12-18T09:12:00Z",
+          "headRefName": "feat/gtin-lookup",
+          "author": { "__typename": "User", "login": "camille-r" },
+          "repository": { "owner": { "login": "acme" }, "name": "passports" },
+          "headRepository": { "owner": { "login": "acme" }, "name": "passports" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] }
+        },
+        {
+          "__typename": "PullRequest",
+          "number": 12,
+          "title": "<img src=x onerror=alert(1)> fix typo",
+          "url": "https://github.com/acme/docs/pull/12",
+          "isDraft": true,
+          "updatedAt": "2026-12-17T16:00:00Z",
+          "headRefName": "patch-1",
+          "author": { "__typename": "User", "login": "outsider" },
+          "repository": { "owner": { "login": "acme" }, "name": "docs" },
+          "headRepository": { "owner": { "login": "outsider" }, "name": "docs" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] }
+        },
+        {
+          "__typename": "PullRequest",
+          "number": 4,
+          "title": "chore(deps): bump vite",
+          "url": "https://github.com/acme/web/pull/4",
+          "isDraft": false,
+          "updatedAt": "2026-12-16T08:00:00Z",
+          "headRefName": "dependabot/npm_and_yarn/vite-6.0.1",
+          "author": { "__typename": "Bot", "login": "dependabot" },
+          "repository": { "owner": { "login": "acme" }, "name": "web" },
+          "headRepository": null,
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "PENDING" } } }] }
+        }
+      ]
+    },
+    "assigned": {
+      "issueCount": 2,
+      "nodes": [
+        {
+          "__typename": "PullRequest",
+          "number": 87,
+          "title": "feat(products): look up passports by GTIN",
+          "url": "https://github.com/acme/passports/pull/87",
+          "isDraft": false,
+          "updatedAt": "2026-12-18T09:12:00Z",
+          "headRefName": "feat/gtin-lookup",
+          "author": { "__typename": "User", "login": "camille-r" },
+          "repository": { "owner": { "login": "acme" }, "name": "passports" },
+          "headRepository": { "owner": { "login": "acme" }, "name": "passports" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] }
+        },
+        {
+          "__typename": "PullRequest",
+          "number": 90,
+          "title": "feat(api): paginate products",
+          "url": "https://github.com/acme/passports/pull/90",
+          "isDraft": false,
+          "updatedAt": "2026-12-19T07:30:00Z",
+          "headRefName": "feat/paginate",
+          "author": null,
+          "repository": { "owner": { "login": "acme" }, "name": "passports" },
+          "headRepository": { "owner": { "login": "acme" }, "name": "passports" },
+          "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] }
+        }
+      ]
+    }
+  }
+}

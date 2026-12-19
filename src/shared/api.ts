@@ -14,6 +14,7 @@ import type {
   LinearListState, LinearStatus, LinearUser, PendingEdit, SaveResult
 } from './linear'
 import type { AutoMergeEntry, CleanupOutcome, CleanupRequest, CleanupStep, PrActResult, PrAction, PrDetail, PrOptions, PrSummary } from './pr'
+import type { ReviewQueue } from './reviewQueue'
 import type { Mockup, MockupChanges, MockupFields, MockupList, MockupViewBounds } from './mockups'
 
 export interface RemovalRisks {
@@ -320,6 +321,12 @@ export interface CanopyApi {
   linearRefresh(repo: string): Promise<LinearListState>
   /** The PR of `cwd`'s current branch; null when detached, none, or gh is unavailable. */
   prFind(cwd: string): Promise<PrSummary | null>
+  /**
+   * Asks GitHub again for the open PRs where I am a requested reviewer or an assignee, and returns them; never rejects
+   * (gh logged out: `unavailable`, offline: `error`). Main also refreshes every 5 min while focused and on wake, each
+   * change sent as `pr:reviewQueueChanged` with the new `ReviewQueue`.
+   */
+  reviewQueue(): Promise<ReviewQueue>
   prView(cwd: string, number: number): Promise<PrDetail>
   prOptions(cwd: string, number: number): Promise<PrOptions>
   /** The last lines of a failed job's log. */

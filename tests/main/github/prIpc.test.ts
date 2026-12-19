@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { registerPrIpc, parsePrAction, parseCleanupRequest } from '../../../src/main/github/prIpc'
 import type { PrAction } from '../../../src/shared/pr'
+import type { ReviewQueue } from '../../../src/shared/reviewQueue'
 import type { PrGateway } from '../../../src/main/github/gateway'
 import { createCwdLock, type CwdLock } from '../../../src/main/github/mergedWatch'
 
@@ -81,7 +82,23 @@ describe('fixture', () => {
   })
 })
 
+const QUEUE: ReviewQueue = { items: [], fetchedAt: '2026-12-19T10:00:00.000Z', unavailable: false, error: null }
+
 describe('registerPrIpc', () => {
+  it('pr:reviewQueue asks GitHub again and returns the queue', async () => {
+    const s = setup()
+    expect(await s.call('pr:reviewQueue')).toEqual(QUEUE)
+    expect(s.calls).toEqual([['reviewQueue']])
+  })
+
+  it('a review sent from the tab refreshes the queue: the PR may no longer wait for me', async () => {
+    const s = setup()
+    await s.call('pr:act', '/r', 87, { type: 'review', event: 'APPROVE', body: '' })
+    expect(s.calls.at(-1)).toEqual(['reviewQueue'])
+    await s.call('pr:act', '/r', 87, { type: 'comment', body: 'hi' })
+    expect(s.calls.at(-1)?.[0]).toBe('act')
+  })
+
   const setup = (branch: string | null = 'feat/x', findError?: Error, lock: CwdLock = createCwdLock()) => {
     const failAct = { value: false }
     const marks = new Map<string, number>()
@@ -95,6 +112,7 @@ describe('registerPrIpc', () => {
       failedLog: async (cwd, r, j) => { calls.push(['log', cwd, r, j]); return 'l' },
       remoteTip: async () => { throw new Error('x') },
       branchStates: async () => null,
+      reviewQueue: async () => [],
       act: async (cwd, n, a) => { calls.push(['act', cwd, n, a]); if (failAct.value) throw new Error('refusé'); return { ok: true } },
     }
     const watched: unknown[][] = []
@@ -104,7 +122,8 @@ describe('registerPrIpc', () => {
       onTabMerge: (cwd, n) => { calls.push(['tabMerge', cwd, n]); if (n === null) marks.delete(cwd); else marks.set(cwd, n) },
       tabMergeOf: (cwd) => marks.get(cwd),
       handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => branch, onPrStateChanged: (cwd) => { changed.push(cwd) },
-      store: {} as never, trusted: async () => false, autoMerges
+      store: {} as never, trusted: async () => false, autoMerges,
+      reviewQueue: { refresh: async () => { calls.push(['reviewQueue']); return QUEUE } }
     })
     return { call: (n: string, ...a: unknown[]) => handlers.get(n)!(...a), calls, changed, watched, failAct, marks }
   }
@@ -215,7 +234,8 @@ describe('registerPrIpc cleanup handlers', () => {
     registerPrIpc({
       handle: (n, f) => { handlers.set(n, f) }, gateway, currentBranch: async () => null, onPrStateChanged: () => {}, onTabMerge: () => {}, tabMergeOf: () => undefined, lock: createCwdLock(),
       store: {} as never, trusted: async () => false,
-      autoMerges: { watch: (cwd, e) => { watched.push([cwd, e]) } }
+      autoMerges: { watch: (cwd, e) => { watched.push([cwd, e]) } },
+      reviewQueue: { refresh: async () => QUEUE }
     })
     return { call: async (n: string, ...a: unknown[]) => handlers.get(n)!(...a), watched }
   }
