@@ -791,6 +791,8 @@ button:disabled {
   align-items: center;
   justify-content: center;
   background: rgba(0, 0, 0, 0.55);
+  /* Dialogs opened from the header inherit its window-drag area: their fields would move the window instead of taking clicks. */
+  -webkit-app-region: no-drag;
 }
 .dialog {
   width: 420px;

@@ -232,6 +232,18 @@ test('Réglages start « Tester la PR » from the repo\'s .canopy/config.json, t
   expect(violations).toEqual([])
 })
 
+test('the settings fields take clicks: the header\'s window-drag area does not reach the dialog', async () => {
+  await launch()
+  await page.getByRole('button', { name: 'Réglages' }).click()
+  await page.getByRole('dialog', { name: 'Réglages' }).getByRole('navigation').getByRole('button', { name: 'Tester la PR', exact: true }).click()
+  const region = (testId: string, label?: string): Promise<string> => {
+    const field = label ? page.getByTestId(testId).getByLabel(label) : page.getByTestId(testId)
+    return field.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region'))
+  }
+  expect(await region('launch-setup')).not.toBe('drag')
+  expect(await region('launch-settings', 'Commande du service')).not.toBe('drag')
+})
+
 test('Réglages ask before dropping unsaved edits', async () => {
   await mkdir(join(repo.path, '.canopy'))
   await writeFile(join(repo.path, '.canopy', 'config.json'), JSON.stringify({ services: [{ name: 'app', command: 'npm run dev' }] }))
