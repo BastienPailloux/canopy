@@ -421,9 +421,15 @@ async function post(id: string, content: UserContent, o: { draft?: Draft; workfl
   }
   // Only once trusted: a refusal leaves the tab as it was. A new process starts in the tab's mode.
   if (mode && tabOf(id)?.mode !== mode) {
-    patchTab(id, { mode })
     const localId = tabOf(id)?.localId
-    if (localId) await window.canopy.setSessionMode(localId, mode).catch((e: unknown) => patchTab(id, { error: errorText(e) }))
+    try {
+      if (localId) await window.canopy.setSessionMode(localId, mode)
+    } catch (e) {
+      // The session kept its mode: the prompt was written for the other one.
+      patchTab(id, { error: `Workflow « ${o.workflow ?? ''} » non lancé : ${errorText(e)}` })
+      return
+    }
+    patchTab(id, { mode })
   }
   const tab = tabOf(id)
   if (!tab) return

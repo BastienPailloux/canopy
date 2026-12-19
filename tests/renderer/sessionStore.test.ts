@@ -328,6 +328,19 @@ describe('sendWorkflow', () => {
     expect(tab.error).toBe('Le workflow « Plan » passe la session en « Mode : plan » : relance-le à la fin du tour.')
   })
 
+  it('sends nothing and keeps the mode when the session refuses the change', async () => {
+    const id = running()
+    useSessions.setState((s) => ({ tabs: { ...s.tabs, [id]: { ...s.tabs[id], state: 'idle' } } }))
+    const before = useSessions.getState().tabs[id].mode
+    api.setSessionMode.mockRejectedValueOnce(new Error('mode refusé'))
+    await sendWorkflow(id, 'Accepte', { name: 'A', mode: 'acceptEdits' })
+    const tab = useSessions.getState().tabs[id]
+    expect(api.sendToSession).not.toHaveBeenCalled()
+    expect(tab.mode).toBe(before)
+    expect(tab.transcript.items).toEqual([])
+    expect(tab.error).toBe('Workflow « A » non lancé : mode refusé')
+  })
+
   it('keeps the mode when the repo is not trusted: nothing was sent', async () => {
     ensureTab(CWD)
     const { id } = activeTab()

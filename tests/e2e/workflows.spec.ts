@@ -205,4 +205,13 @@ test('launch workflows from the composer, ⌘K and ⌥⌘n: queued behind a turn
   await expect(bar).toHaveCount(0)
   await expect(page.getByTestId('workflow-message').last().locator('summary')).toHaveText('Workflow : Relire')
   await expect(page.getByTestId('assistant-message').last()).toContainText('Réponse à : Relis feat/a', { timeout: 20_000 })
+
+  // Until the list is read again, the menu offers nothing: a workflow deleted meanwhile in the settings cannot be launched.
+  await app!.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('workflows:list')
+    ipcMain.handle('workflows:list', () => new Promise(() => undefined))
+  })
+  await page.getByRole('button', { name: 'Workflows ▾' }).click()
+  await expect(menu.getByText('Chargement…')).toBeVisible()
+  await expect(menu.getByRole('menuitem')).toHaveCount(0)
 })

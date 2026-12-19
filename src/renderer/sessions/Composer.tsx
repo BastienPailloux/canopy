@@ -121,6 +121,8 @@ function WorkflowMenu(props: { tab: SessionTab }): React.JSX.Element {
   useEffect(() => {
     if (!open) return
     let live = true
+    // Nothing to click before the fresh list: the last one may hold a workflow deleted or edited since.
+    setList(null)
     setError(null)
     window.canopy.workflows().then((l) => { if (live) setList(l) }, (e: unknown) => { if (live) setError(e instanceof Error ? e.message : String(e)) })
     return () => { live = false }
@@ -141,6 +143,7 @@ function WorkflowMenu(props: { tab: SessionTab }): React.JSX.Element {
               {workflowKeys[i] && <span className="muted">{workflowKeys[i]}</span>}
             </button>
           ))}
+          {list === null && !error && <p className="menu-empty">Chargement…</p>}
           {list !== null && shown.length === 0 && <p className="menu-empty">Aucun workflow pour ce dépôt. Ajoute-en dans les réglages.</p>}
           {error && <p className="menu-empty" role="alert">{error}</p>}
         </div>
