@@ -63,7 +63,8 @@ export function createReviewQueue(d: ReviewQueueDeps): ReviewQueueService {
     // The read under way may predate what the caller just did (a review sent): one more after it, shared by all who ask meanwhile.
     again ??= running.then(() => {
       again = null
-      return refresh()
+      // A read someone started as the last one ended began after these callers asked: it serves them too.
+      return running ?? refresh()
     })
     return again
   }

@@ -89,6 +89,18 @@ test('a refresh asked during a read reads again after it: that read may predate 
   expect(calls()).toBe(2)
 })
 
+test('a read started as the first ends serves the callers queued behind it, and every promise settles', async () => {
+  const { queue, calls } = setup([[pr(1)], [pr(2)], [pr(3)]])
+  const first = queue.refresh()
+  // the first caller asks again as soon as its read ends, before the queued callers' turn
+  const chained = first.then(() => queue.refresh())
+  const queued = queue.refresh()
+  const [a, b] = await Promise.all([chained, queued])
+  expect(a.items.map((i) => i.number)).toEqual([2])
+  expect(b).toEqual(a)
+  expect(calls()).toBe(2)
+})
+
 test('every 5 minutes, refreshes only while the window has the focus', async () => {
   const { queue, ticks, calls, setFocused } = setup([[pr(1)]])
   queue.start()
