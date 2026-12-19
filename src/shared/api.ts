@@ -438,6 +438,13 @@ export interface CanopyApi {
    * `PORT_<NAME>` of all of them set to reserved ports, and restarts one already running. Same trust rule as `runSetup`.
    */
   runServices(cwd: string, name?: string): Promise<TerminalInfo[]>
+  /** Like `runServices`, but leaves the ones running as they are: returns every service, started or kept, in the config's order. */
+  resumeServices(cwd: string): Promise<TerminalInfo[]>
+  /**
+   * Resolves once the service of terminal `id` answers on its port (`listening`), ends first (`exited`), takes over
+   * 2 minutes (`timeout`), or started on a port another process held (`taken`).
+   */
+  waitService(id: string): Promise<'listening' | 'exited' | 'timeout' | 'taken'>
   /**
    * Subscribe to a main-process event, such as the `session:<key>` of `SessionEvents`.
    * Returns the unsubscribe function.

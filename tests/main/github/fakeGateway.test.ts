@@ -31,6 +31,17 @@ describe('fakeGateway', () => {
     await expect(g.prHead('/r', 88)).rejects.toThrow()
   })
 
+  it('gives the head of the queued PRs of its repo too, forks included', async () => {
+    const f = JSON.parse(readFileSync(file, 'utf8'))
+    f.reviewQueue.push({ ...f.reviewQueue[0], number: 91, title: 'fork', head: 'main', headRepo: { owner: 'stranger', name: 'passports' }, fork: true })
+    const custom = join(tmp(), 'pr.json')
+    writeFileSync(custom, JSON.stringify(f))
+    const g = fakeGateway({ file: custom })
+    expect(await g.prHead('/r', 91)).toEqual({ number: 91, title: 'fork', head: 'main', base: 'main', fork: true, repo: { owner: 'acme', name: 'passports' } })
+    // Another repo's #12: not one of this repo's PRs.
+    await expect(g.prHead('/r', 12)).rejects.toThrow()
+  })
+
   it('applies a comment and logs it', async () => {
     const logFile = join(tmp(), 'log')
     const g = fakeGateway({ file, logFile })

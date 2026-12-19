@@ -29,7 +29,7 @@ test('other hosts and paths are not GitHub repos', () => {
 
 const pr = (owner: string, name: string, number: number): ReviewQueuePr => ({
   owner, name, number, title: 't', url: `https://github.com/${owner}/${name}/pull/${number}`, author: { login: 'a', bot: false },
-  head: 'b', headRepo: { owner, name }, fork: false, draft: false, updatedAt: '2026-12-18T00:00:00Z', checks: null, reasons: ['review'],
+  head: 'b', headRepo: { owner, name }, fork: false, draft: false, updatedAt: '2026-12-18T00:00:00Z', checks: null, reasons: ['review'], outsider: false,
 })
 
 test('attaches each PR to the open repo whose remote is its base, case ignored', () => {

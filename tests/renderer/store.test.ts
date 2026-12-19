@@ -270,3 +270,13 @@ describe('workspace', () => {
     expect(useApp.getState().openError).toBeNull()
   })
 })
+
+describe('settings', () => {
+  it('opens on the page asked, from any screen, and closes', () => {
+    expect(useApp.getState().settings).toBeNull()
+    useApp.getState().openSettings('launch')
+    expect(useApp.getState().settings).toBe('launch')
+    useApp.getState().openSettings(null)
+    expect(useApp.getState().settings).toBeNull()
+  })
+})

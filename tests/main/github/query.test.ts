@@ -185,7 +185,7 @@ test('parses the review queue: one row per PR, both reasons merged, newest first
     owner: 'acme', name: 'passports', number: 87, title: 'feat(products): look up passports by GTIN',
     url: 'https://github.com/acme/passports/pull/87', author: { login: 'camille-r', bot: false }, head: 'feat/gtin-lookup',
     headRepo: { owner: 'acme', name: 'passports' }, fork: false, draft: false, updatedAt: '2026-12-18T09:12:00Z',
-    checks: 'failure', reasons: ['review', 'assigned'],
+    checks: 'failure', reasons: ['review', 'assigned'], outsider: false,
   })
   expect(prs.find((p) => p.number === 90)?.reasons).toEqual(['assigned'])
   expect(prs.find((p) => p.number === 4)?.reasons).toEqual(['review'])
@@ -198,6 +198,17 @@ test('review queue: a fork, a deleted fork, a bot, a deleted author, no checks',
   const web = prs.find((p) => p.number === 4)!
   expect(web).toMatchObject({ fork: true, headRepo: null, author: { login: 'dependabot', bot: true }, checks: 'pending' })
   expect(prs.find((p) => p.number === 90)!.author).toEqual({ login: 'ghost', bot: false })
+})
+
+test('review queue: an author outside the repo\'s owners, members and collaborators is an outsider, unknown counts as one', () => {
+  expect(REVIEW_QUEUE_QUERY).toContain('authorAssociation')
+  const raw = fixture('review-queue.json')
+  const outsider = (n: number): boolean | undefined => parseReviewQueue(raw).find((p) => p.number === n)?.outsider
+  expect([outsider(87), outsider(12), outsider(4), outsider(90)]).toEqual([false, true, true, true])
+  for (const node of [...raw.data.review.nodes, ...raw.data.assigned.nodes]) if (node.number === 87) node.authorAssociation = 'COLLABORATOR'
+  expect(outsider(87)).toBe(false)
+  for (const node of [...raw.data.review.nodes, ...raw.data.assigned.nodes]) if (node.number === 87) delete node.authorAssociation
+  expect(outsider(87)).toBe(true)
 })
 
 test('review queue: GitHub text is kept as is, never as markup', () => {

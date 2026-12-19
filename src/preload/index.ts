@@ -144,6 +144,8 @@ const api: CanopyApi = {
   setLaunchConfig: (cwd, config) => ipcRenderer.invoke('terminal:setLaunchConfig', cwd, config),
   runSetup: (cwd) => ipcRenderer.invoke('terminal:runSetup', cwd),
   runServices: (cwd, name) => ipcRenderer.invoke('terminal:runServices', cwd, name),
+  resumeServices: (cwd) => ipcRenderer.invoke('terminal:resumeServices', cwd),
+  waitService: (id) => ipcRenderer.invoke('terminal:waitService', id),
   on(event, cb) {
     const listener = (_e: Electron.IpcRendererEvent, name: string, payload: unknown): void => {
       if (name === event) cb(payload)

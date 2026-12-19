@@ -36,6 +36,13 @@ test('without a setting, the file is used once the repo approved it', async () =
   expect((await launchConfig(store, repo.path)).services.map((s) => s.name)).toEqual(['web'])
 })
 
+test('no file and no setting: nothing to run, so nothing to approve', async () => {
+  expect(await launchConfig(store, repo.path)).toEqual({ setup: [], services: [] })
+  await mkdir(join(repo.path, '.canopy'), { recursive: true })
+  await writeFile(join(repo.path, '.canopy', 'config.json'), '{}')
+  expect(await launchConfig(store, repo.path)).toEqual({ setup: [], services: [] })
+})
+
 test('the setting of the repo replaces the file in all its worktrees, with no approval', async () => {
   await writeFileConfig(repo.path)
   const wt = await createWorktree(repo.path, { name: 'alpha', branch: 'feat/alpha', base: 'main', parentDir: dir })
@@ -48,6 +55,7 @@ test('a folder that is not a worktree of the repo does not get its setting', asy
   store.setLaunchConfig(repo.path, SETTINGS)
   const other = await createRepo()
   try {
+    await writeFileConfig(other.path)
     expect(isRepoNotTrusted(await launchConfig(store, other.path).catch((e: unknown) => e))).toBe(true)
   } finally {
     await other.cleanup()

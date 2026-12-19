@@ -8,7 +8,7 @@ import { CONFIG_FILE, parseConfig, readConfig, validateConfig, type CanopyConfig
 
 /**
  * What « Tester la PR » runs in `cwd`. The repo's setting wins: the user wrote it, so it needs no approval.
- * Otherwise `.canopy/config.json`, only if that exact config is approved, since its commands come with the branch;
+ * Otherwise `.canopy/config.json`, only if that exact config is approved, since its commands come with the branch (none declared: no approval);
  * approval is checked again after the read, as the file may change in between.
  */
 export async function launchConfig(store: AppStore, cwd: string): Promise<CanopyConfig> {
@@ -16,6 +16,9 @@ export async function launchConfig(store: AppStore, cwd: string): Promise<Canopy
   const set = store.launchConfig(root)
   // `cwd`'s own `.git` names its root: only the repo's list says it belongs there.
   if (set !== null && await isWorktreeOf(root, cwd)) return set
+  // Nothing declared runs nothing: no approval to ask for, « Tester » can say there is nothing to launch.
+  const declared = await readConfig(cwd)
+  if (declared.setup.length === 0 && declared.services.length === 0) return declared
   await requireTrustedRoot(store, cwd)
   const config = await readConfig(cwd)
   await requireTrustedRoot(store, cwd)

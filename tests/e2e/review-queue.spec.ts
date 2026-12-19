@@ -97,8 +97,8 @@ test('the sidebar counts the PRs waiting, and the screen lists them', async () =
   await expect(mine).toContainText('basti')
   await expect(mine).toContainText('Relecture demandée · assignée')
   await expect(mine).toContainText('Checks en échec')
-  // No worktree on its branch yet: nothing to test or open.
-  await expect(mine.getByRole('button', { name: 'Tester' })).toBeDisabled()
+  // No worktree on its branch yet: nothing to open, but « Tester » fetches the PR into one.
+  await expect(mine.getByRole('button', { name: 'Tester' })).toBeEnabled()
   await expect(mine.getByRole('button', { name: 'Ouvrir' })).toBeDisabled()
 })
 

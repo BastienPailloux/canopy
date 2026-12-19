@@ -12,6 +12,7 @@
           "updatedAt": "2026-12-18T09:12:00Z",
           "headRefName": "feat/gtin-lookup",
           "author": { "__typename": "User", "login": "camille-r" },
+          "authorAssociation": "MEMBER",
           "repository": { "owner": { "login": "acme" }, "name": "passports" },
           "headRepository": { "owner": { "login": "acme" }, "name": "passports" },
           "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] }
@@ -25,6 +26,7 @@
           "updatedAt": "2026-12-17T16:00:00Z",
           "headRefName": "patch-1",
           "author": { "__typename": "User", "login": "outsider" },
+          "authorAssociation": "FIRST_TIME_CONTRIBUTOR",
           "repository": { "owner": { "login": "acme" }, "name": "docs" },
           "headRepository": { "owner": { "login": "outsider" }, "name": "docs" },
           "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] }
@@ -38,6 +40,7 @@
           "updatedAt": "2026-12-16T08:00:00Z",
           "headRefName": "dependabot/npm_and_yarn/vite-6.0.1",
           "author": { "__typename": "Bot", "login": "dependabot" },
+          "authorAssociation": "NONE",
           "repository": { "owner": { "login": "acme" }, "name": "web" },
           "headRepository": null,
           "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "PENDING" } } }] }
@@ -56,6 +59,7 @@
           "updatedAt": "2026-12-18T09:12:00Z",
           "headRefName": "feat/gtin-lookup",
           "author": { "__typename": "User", "login": "camille-r" },
+          "authorAssociation": "MEMBER",
           "repository": { "owner": { "login": "acme" }, "name": "passports" },
           "headRepository": { "owner": { "login": "acme" }, "name": "passports" },
           "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] }
@@ -69,6 +73,7 @@
           "updatedAt": "2026-12-19T07:30:00Z",
           "headRefName": "feat/paginate",
           "author": null,
+          "authorAssociation": "CONTRIBUTOR",
           "repository": { "owner": { "login": "acme" }, "name": "passports" },
           "headRepository": { "owner": { "login": "acme" }, "name": "passports" },
           "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] }

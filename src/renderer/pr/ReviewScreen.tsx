@@ -2,15 +2,15 @@ import { useEffect, useState } from 'react'
 import type { ReviewQueueItem } from '../../shared/reviewQueue'
 import { useApp, worktreeLabel } from '../store'
 import { ago } from './mergeModel'
-import { checksText, filterQueue, reasonText, rowActions, screenState } from './reviewModel'
-import { openReviewItem, refreshReview, reviewCount, testReviewItem, useReview, worktreeFor } from './reviewStore'
+import { checksText, filterQueue, isTesting, outsiderWarning, reasonText, rowActions, screenState, testKey, testStatus, type TestState } from './reviewModel'
+import { cancelTest, openReviewItem, refreshReview, reviewCount, testReviewItem, useReview, worktreeFor } from './reviewStore'
 import './review.css'
 
 const NO_WORKTREE = 'Pas encore de worktree sur cette branche'
 const OPEN_FAILED = 'Impossible d’ouvrir ce worktree : actualise la liste.'
 
-/** Only the PR URLs GitHub gave go out, through the checked external opener. */
-const openOnGithub = (url: string): void => { void window.canopy.openExternal(url).catch(() => undefined) }
+/** Only the PR URLs GitHub gave and the local app of a test go out, through the checked external opener. */
+const openLink = (url: string): void => { void window.canopy.openExternal(url).catch(() => undefined) }
 
 /** Re-renders every minute: « il y a 3 minutes » must move. */
 function useNow(): number {
@@ -41,12 +41,40 @@ export function ReviewEntry({ rail }: { rail: boolean }): React.JSX.Element {
   )
 }
 
+/** Where « Tester » is for the PR, with what each end offers. */
+function TestLine({ item, test }: { item: ReviewQueueItem; test: TestState }): React.JSX.Element {
+  const openSettings = useApp((s) => s.openSettings)
+  if (test.stage === 'warn') {
+    return (
+      <div className="review-warning" role="alert" data-testid="review-warning">
+        <span>{outsiderWarning(item)}</span>
+        <span className="review-warning-actions">
+          <button className="pr-btn pr-primary" onClick={() => void testReviewItem(item, { confirmed: true })}>Tester quand même</button>
+          <button className="pr-btn" onClick={() => cancelTest(item)}>Annuler</button>
+        </span>
+      </div>
+    )
+  }
+  const failed = test.stage === 'failed' || test.stage === 'refused'
+  return (
+    <div className="review-test" data-testid="review-test" data-stage={test.stage} role={failed ? 'alert' : 'status'}>
+      <span className="review-test-status">{testStatus(test)}</span>
+      {test.stage === 'failed' && <span className="review-test-detail">{test.message}</span>}
+      {test.stage === 'ready' && test.note && <span className="review-test-detail">{test.note}</span>}
+      {test.stage === 'ready' && test.url && <button className="pr-small" onClick={() => openLink(test.url!)}>Ouvrir l’app</button>}
+      {test.stage === 'unconfigured' && <button className="pr-small" onClick={() => openSettings('launch')}>Configurer Tester la PR</button>}
+    </div>
+  )
+}
+
 function Row({ item, now }: { item: ReviewQueueItem; now: number }): React.JSX.Element {
   // Read for each render: the list of the shown repo lives in `useApp`, the others' in the review store.
   useApp((s) => s.worktrees)
   useReview((s) => s.worktrees)
   const wt = worktreeFor(item)
   const actions = rowActions(item, wt)
+  const test = useReview((s) => s.tests[testKey(item)])
+  const testing = isTesting(test)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const run = (fn: (i: ReviewQueueItem) => Promise<boolean>): void => {
@@ -73,17 +101,17 @@ function Row({ item, now }: { item: ReviewQueueItem; now: number }): React.JSX.E
         </div>
         {!actions.local && <div className="review-hint">{actions.hint}</div>}
         {failed && <div className="review-failed" role="alert">{OPEN_FAILED}</div>}
+        {test && <TestLine item={item} test={test} />}
       </div>
       <div className="review-actions">
         {actions.local && (
           <>
-            <button className="pr-btn pr-primary" disabled={!actions.worktree || busy} title={actions.worktree ? undefined : NO_WORKTREE}
-              onClick={() => run(testReviewItem)}>Tester</button>
+            <button className="pr-btn pr-primary" disabled={testing || test?.stage === 'warn'} onClick={() => void testReviewItem(item)}>Tester</button>
             <button className="pr-btn" disabled={!actions.worktree || busy} title={actions.worktree ? undefined : NO_WORKTREE}
               onClick={() => run(openReviewItem)}>Ouvrir</button>
           </>
         )}
-        <button className="pr-btn" onClick={() => openOnGithub(item.url)}>Voir sur GitHub</button>
+        <button className="pr-btn" onClick={() => openLink(item.url)}>Voir sur GitHub</button>
       </div>
     </li>
   )

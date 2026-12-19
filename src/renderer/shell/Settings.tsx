@@ -12,9 +12,9 @@ import { TrustedReposPage } from './settings/TrustedReposPage'
 import { WorkflowsPage } from './settings/WorkflowsPage'
 
 /** Settings: a sidebar of the app's pages and the open repo's, one page shown at a time, each saved on its own. */
-export function Settings({ onClose }: { onClose: () => void }): React.JSX.Element {
+export function Settings({ initial = 'account', onClose }: { initial?: SettingsPageId; onClose: () => void }): React.JSX.Element {
   const repo = useApp((st) => st.repo)
-  const [chosen, setChosen] = useState<SettingsPageId>('account')
+  const [chosen, setChosen] = useState<SettingsPageId>(initial)
   const page = resolvePage(chosen, repo)
   // Whether the page shown has edits not saved yet.
   const [dirty, setDirty] = useState(false)

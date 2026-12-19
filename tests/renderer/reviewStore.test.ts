@@ -1,21 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { connectReview, openReviewItem, refreshReview, reviewCount, testReviewItem, useReview, worktreeFor } from '../../src/renderer/pr/reviewStore'
-import { testPR } from '../../src/renderer/terminal/terminalStore'
+import { cancelTest, connectReview, openReviewItem, refreshReview, reviewCount, testReviewItem, useReview, worktreeFor } from '../../src/renderer/pr/reviewStore'
+import { testKey, type TestState } from '../../src/renderer/pr/reviewModel'
+import { runPrTest, useTerminals } from '../../src/renderer/terminal/terminalStore'
+import type { TerminalInfo } from '../../src/shared/api'
+import type { PrWorktree } from '../../src/shared/pr'
 import { useApp } from '../../src/renderer/store'
 import type { ReviewQueue, ReviewQueueItem } from '../../src/shared/reviewQueue'
 import type { Workspace, Worktree } from '../../src/shared/types'
 
-// « Tester la PR » runs setup and services: only whether and where it is asked matters here.
+// Setup and services are terminalStore's: only whether, where and with what outcome they run matters here.
 vi.mock('../../src/renderer/terminal/terminalStore', async (original) => ({
   ...(await original<typeof import('../../src/renderer/terminal/terminalStore')>()),
-  testPR: vi.fn(async () => undefined)
+  runPrTest: vi.fn()
 }))
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 10; i++) await Promise.resolve() }
 const item = (over: Partial<ReviewQueueItem> = {}): ReviewQueueItem => ({
   owner: 'acme', name: 'passports', number: 87, title: 'feat: gtin', url: 'https://github.com/acme/passports/pull/87',
   author: { login: 'camille', bot: false }, head: 'feat/gtin', headRepo: { owner: 'acme', name: 'passports' }, fork: false,
-  draft: false, updatedAt: '2026-12-18T09:00:00Z', checks: 'success', reasons: ['review'], repo: '/r', ...over
+  draft: false, updatedAt: '2026-12-18T09:00:00Z', checks: 'success', reasons: ['review'], outsider: false, repo: '/r', ...over
 })
 const queue = (items: ReviewQueueItem[], fetchedAt = '2026-12-19T10:00:00Z'): ReviewQueue => ({ items, fetchedAt, unavailable: false, error: null })
 const wt = (path: string, branch: string | null, isMain = false): Worktree => ({ path, branch, head: 'abc', isMain })
@@ -40,8 +43,7 @@ describe('reviewStore', () => {
       on: vi.fn((name: string, fn: (p: unknown) => void) => { listeners[name] = fn; return () => { delete listeners[name] } })
     }
     vi.stubGlobal('window', { canopy })
-    vi.mocked(testPR).mockClear()
-    useReview.setState({ queue: null, refreshing: false, scope: 'all', hideDrafts: false, worktrees: {}, error: null })
+    useReview.setState({ queue: null, refreshing: false, scope: 'all', hideDrafts: false, worktrees: {}, error: null, tests: {}, warned: [] })
     useApp.setState({ repo: '/r', worktree: '/r', worktrees: [wt('/r', 'main', true)], workspace: workspace('/r', '/r', [wt('/r', 'main', true)]), view: 'sessions' })
   })
   afterEach(() => { vi.unstubAllGlobals() })
@@ -128,23 +130,144 @@ describe('reviewStore', () => {
     expect(useApp.getState().view).toBe('sessions')
   })
 
-  it('« Tester » opens the PR worktree on the PR tab, then tests it there', async () => {
-    const ws = workspace('/r', '/r', [wt('/r', 'main', true), wt('/r/.worktrees/gtin', 'feat/gtin')])
-    useApp.setState({ workspace: ws, worktrees: ws.entries.map((e) => e.worktree) })
-    vi.mocked(testPR).mockImplementationOnce(async () => {
-      // Selected first: the terminals it starts belong to that worktree.
-      expect(useApp.getState().worktree).toBe('/r/.worktrees/gtin')
+  describe('« Tester »', () => {
+    const GTIN = '/r/.worktrees/gtin'
+    const opened = (over: Partial<PrWorktree> = {}): PrWorktree =>
+      ({ worktree: wt(GTIN, 'feat/gtin'), branch: 'feat/gtin', base: 'origin/main', outcome: 'created', review: false, ...over })
+    const web: TerminalInfo = { id: 'term-2', cwd: GTIN, label: 'web', kind: 'service', running: true, port: 4100 }
+    const state = (i = item()): TestState | undefined => useReview.getState().tests[testKey(i)]
+
+    beforeEach(() => {
+      // The new worktree shows up in the next scan.
+      const ws = workspace('/r', '/r', [wt('/r', 'main', true), wt(GTIN, 'feat/gtin')])
+      Object.assign(canopy, {
+        prOpenWorktree: vi.fn(async () => opened()),
+        openExternal: vi.fn(async () => undefined),
+        scanWorkspace: vi.fn(async () => ws),
+        listWorktrees: vi.fn(async () => ws.entries.map((e) => e.worktree))
+      })
+      useApp.setState({ view: 'review' })
+      useReview.setState({ tests: {}, warned: [] })
+      useTerminals.setState({ open: false, terms: {}, active: {}, notices: {} })
+      vi.mocked(runPrTest).mockReset()
+      vi.mocked(runPrTest).mockImplementation(async () => ({ kind: 'ready', services: [web] }))
+    })
+
+    it('one click: opens the PR in its worktree, selects it, runs it, opens the app, then the PR tab', async () => {
+      const steps: Array<string | undefined> = []
+      vi.mocked(runPrTest).mockImplementationOnce(async (cwd, o) => {
+        // Selected first: the terminals it starts belong to that worktree; the row still shows the progress.
+        expect(useApp.getState().worktree).toBe(GTIN)
+        expect(useApp.getState().view).toBe('review')
+        steps.push(state()?.stage)
+        o.onStep('installing')
+        steps.push(state()?.stage)
+        o.onStep('starting')
+        steps.push(state()?.stage)
+        expect(cwd).toBe(GTIN)
+        return { kind: 'ready', services: [web] }
+      })
+      await testReviewItem(item())
+      expect(canopy.prOpenWorktree).toHaveBeenCalledWith('/r', 87)
+      expect(steps).toEqual(['fetching', 'installing', 'starting'])
+      expect(canopy.openExternal).toHaveBeenCalledWith('http://localhost:4100')
+      expect(useApp.getState().view).toBe('pr')
+      expect(state()).toEqual({ stage: 'ready', url: 'http://localhost:4100', note: null })
+    })
+
+    it('reruns the setup when the fetch brought new code, not when the worktree was already current', async () => {
+      canopy.prOpenWorktree.mockResolvedValueOnce(opened({ outcome: 'updated' }))
+      await testReviewItem(item())
+      expect(vi.mocked(runPrTest).mock.calls[0][1]).toMatchObject({ fresh: true })
+      canopy.prOpenWorktree.mockResolvedValueOnce(opened({ outcome: 'current' }))
+      await testReviewItem(item())
+      expect(vi.mocked(runPrTest).mock.calls[1][1]).toMatchObject({ fresh: false })
+    })
+
+    it('a second « Tester » while one runs does nothing', async () => {
+      let answer!: (w: PrWorktree) => void
+      canopy.prOpenWorktree.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+      const first = testReviewItem(item())
+      await testReviewItem(item())
+      answer(opened())
+      await first
+      expect(canopy.prOpenWorktree).toHaveBeenCalledTimes(1)
+      expect(runPrTest).toHaveBeenCalledTimes(1)
+    })
+
+    it('a fork or an outsider waits on the warning before anything runs, once per PR', async () => {
+      const fork = item({ fork: true })
+      await testReviewItem(fork)
+      expect(state(fork)).toEqual({ stage: 'warn' })
+      expect(canopy.prOpenWorktree).not.toHaveBeenCalled()
+      expect(runPrTest).not.toHaveBeenCalled()
+      await testReviewItem(fork, { confirmed: true })
+      expect(runPrTest).toHaveBeenCalledTimes(1)
+      // Already warned: the next test goes straight on.
+      await testReviewItem(fork)
+      expect(runPrTest).toHaveBeenCalledTimes(2)
+    })
+
+    it('the warning cancelled leaves nothing behind', async () => {
+      const outsider = item({ outsider: true })
+      await testReviewItem(outsider)
+      cancelTest(outsider)
+      expect(state(outsider)).toBeUndefined()
+      await testReviewItem(outsider)
+      expect(state(outsider)).toEqual({ stage: 'warn' })
+    })
+
+    it('a failed fetch stops there and says why', async () => {
+      canopy.prOpenWorktree.mockRejectedValueOnce(new Error("Error invoking remote method 'pr:openWorktree': Error: PR non récupérée : boom"))
+      await testReviewItem(item())
+      expect(state()).toEqual({ stage: 'failed', step: 'fetching', message: 'PR non récupérée : boom' })
+      expect(runPrTest).not.toHaveBeenCalled()
+      expect(useApp.getState().view).toBe('review')
+    })
+
+    it('a failed setup marks the PR and shows its terminal, removing nothing', async () => {
+      vi.mocked(runPrTest).mockResolvedValueOnce({ kind: 'failed', step: 'installing', message: 'Le setup a échoué (code 1).', terminal: 'term-1' })
+      await testReviewItem(item())
+      expect(state()).toEqual({ stage: 'failed', step: 'installing', message: 'Le setup a échoué (code 1).' })
+      expect(useTerminals.getState().open).toBe(true)
+      expect(useTerminals.getState().active[GTIN]).toBe('term-1')
+      expect(useApp.getState().worktree).toBe(GTIN)
+      expect(useApp.getState().view).toBe('sessions')
+      expect(canopy.openExternal).not.toHaveBeenCalled()
+    })
+
+    it('nothing to run: the worktree is selected and the row offers the settings', async () => {
+      vi.mocked(runPrTest).mockResolvedValueOnce({ kind: 'nothing' })
+      await testReviewItem(item())
+      expect(state()).toEqual({ stage: 'unconfigured' })
+      expect(useApp.getState().worktree).toBe(GTIN)
+      expect(useApp.getState().view).toBe('review')
+    })
+
+    it('a config refused runs nothing and says so', async () => {
+      vi.mocked(runPrTest).mockResolvedValueOnce({ kind: 'refused' })
+      await testReviewItem(item())
+      expect(state()).toEqual({ stage: 'refused' })
+      expect(canopy.openExternal).not.toHaveBeenCalled()
+    })
+
+    it('a worktree left as it was is said once ready', async () => {
+      canopy.prOpenWorktree.mockResolvedValueOnce(opened({ outcome: 'dirty' }))
+      await testReviewItem(item())
+      expect(state()).toMatchObject({ stage: 'ready', note: 'Worktree non mis à jour : il a des modifications locales.' })
+    })
+
+    it('a setup alone, with no service, is ready with nothing to open', async () => {
+      vi.mocked(runPrTest).mockResolvedValueOnce({ kind: 'ready', services: [] })
+      await testReviewItem(item())
+      expect(state()).toEqual({ stage: 'ready', url: null, note: null })
+      expect(canopy.openExternal).not.toHaveBeenCalled()
       expect(useApp.getState().view).toBe('pr')
     })
-    expect(await testReviewItem(item())).toBe(true)
-    expect(testPR).toHaveBeenCalledTimes(1)
-    expect(testPR).toHaveBeenCalledWith('/r/.worktrees/gtin')
-  })
 
-  it('« Tester » runs nothing without a worktree to open', async () => {
-    expect(await testReviewItem(item())).toBe(false)
-    expect(await testReviewItem(item({ repo: null }))).toBe(false)
-    expect(testPR).not.toHaveBeenCalled()
-    expect(useApp.getState().view).toBe('sessions')
+    it('a PR of a repo not open in Canopy runs nothing', async () => {
+      await testReviewItem(item({ repo: null }))
+      expect(canopy.prOpenWorktree).not.toHaveBeenCalled()
+    })
   })
 })

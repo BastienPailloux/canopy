@@ -84,3 +84,10 @@
 .review-failed { color: var(--del-fg); font-size: 12px; }
 .review-hint { color: var(--fg-3); font-size: 12px; font-style: italic; }
 .review-actions { flex: none; display: flex; gap: 6px; }
+.review-test { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-2); }
+.review-test-status { font-weight: 600; }
+.review-test[data-stage="ready"] .review-test-status { color: var(--add); }
+.review-test[data-stage="failed"] .review-test-status, .review-test[data-stage="refused"] .review-test-status { color: var(--del-fg); }
+.review-test-detail { color: var(--fg-3); }
+.review-warning { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--del-fg); border-radius: 6px; font-size: 12px; }
+.review-warning-actions { display: flex; gap: 6px; }

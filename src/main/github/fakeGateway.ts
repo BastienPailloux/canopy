@@ -77,8 +77,12 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
     },
     async prHead(_cwd, number) {
       guard()
-      if (number !== pr.number) throw new Error('GitHub (gh) : no pull requests found')
-      return { number, title: pr.title, head: pr.head, base: pr.base, fork: false, repo: { owner: pr.repo.owner, name: pr.repo.name } }
+      const repo = { owner: pr.repo.owner, name: pr.repo.name }
+      if (number === pr.number) return { number, title: pr.title, head: pr.head, base: pr.base, fork: false, repo }
+      // The queue's other PRs of the same repo, so that « Tester » can open them; they merge into the PR's base.
+      const queued = queue.find((q) => q.number === number && q.owner === repo.owner && q.name === repo.name)
+      if (!queued) throw new Error('GitHub (gh) : no pull requests found')
+      return { number, title: queued.title, head: queued.head, base: pr.base, fork: queued.fork, repo }
     },
     async reviewQueue() {
       guard()
