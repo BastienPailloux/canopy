@@ -1,0 +1,50 @@
+import type { CheckOutcome, PrUser } from './pr'
+
+/** Why a PR waits for the viewer: a review asked of them (or of one of their teams), or an assignment. */
+export type ReviewReason = 'review' | 'assigned'
+
+/** An open PR waiting for the viewer, as GitHub's search returns it. */
+export interface ReviewQueuePr {
+  /** The base repo, on GitHub. */
+  owner: string
+  name: string
+  number: number
+  title: string
+  url: string
+  author: PrUser
+  head: string
+  /** The head's repo; null when the fork was deleted. */
+  headRepo: { owner: string; name: string } | null
+  /** The head lives in another repo than the base, or in a deleted one. */
+  fork: boolean
+  draft: boolean
+  updatedAt: string
+  /** The head commit's check rollup; null without checks. */
+  checks: CheckOutcome | null
+  reasons: ReviewReason[]
+}
+
+/** A queued PR with the repo open in Canopy it belongs to. */
+export interface ReviewQueueItem extends ReviewQueuePr {
+  /** Main checkout of the matching repo; null: not open in Canopy (« non ouverte »). */
+  repo: string | null
+}
+
+/** `pr:reviewQueue` and the `pr:reviewQueueChanged` payload. */
+export interface ReviewQueue {
+  /** Newest update first. Kept from the last read when a refresh fails. */
+  items: ReviewQueueItem[]
+  /** ISO time of the last successful read; null: never read. */
+  fetchedAt: string | null
+  /** gh missing or logged out: `error` says what to do, `items` is empty. */
+  unavailable: boolean
+  /** What the last refresh failed with; null when it worked. */
+  error: string | null
+}
+
+/** Shown instead of the list when gh is missing or logged out. */
+export const GH_LOGIN_HINT = 'Connecte gh avec gh auth login'
+
+/** GitHub names are case-insensitive: `Acme/Web` is `acme/web`. */
+export const sameRepo = (a: { owner: string; name: string }, b: { owner: string; name: string }): boolean =>
+  a.owner.toLowerCase() === b.owner.toLowerCase() && a.name.toLowerCase() === b.name.toLowerCase()

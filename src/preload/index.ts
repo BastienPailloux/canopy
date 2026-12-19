@@ -90,6 +90,7 @@ const api: CanopyApi = {
   linearList: (repo, links) => ipcRenderer.invoke('linear:list', repo, links),
   linearRefresh: (repo) => ipcRenderer.invoke('linear:refresh', repo),
   prFind: (cwd) => ipcRenderer.invoke('pr:find', cwd),
+  reviewQueue: () => ipcRenderer.invoke('pr:reviewQueue'),
   prView: (cwd, number) => ipcRenderer.invoke('pr:view', cwd, number),
   prOptions: (cwd, number) => ipcRenderer.invoke('pr:options', cwd, number),
   prFailedLog: (cwd, runId, jobId) => ipcRenderer.invoke('pr:failedLog', cwd, runId, jobId),

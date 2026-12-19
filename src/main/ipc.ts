@@ -29,6 +29,9 @@ import { parseStash, takeStash } from './update/stash'
 import type { Updater } from './update/updater'
 import type { PrGateway } from './github/gateway'
 import { registerPrIpc } from './github/prIpc'
+import { localRepos, type LocalRepo } from './github/remotes'
+import { createReviewQueue, type ReviewQueueService } from './github/reviewQueue'
+import { listDepsRepos } from './deps/depsIpc'
 import { createAutoMergeWatch } from './github/autoMergeWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './github/cleanup'
 import { createCwdLock, createMergedWatch } from './github/mergedWatch'
@@ -45,6 +48,7 @@ import { assertContent, assertId, assertMode, parseDecision, parseStartOptions }
 
 /** The repo picker asks about each recent folder on every session change: a walk of the disk cannot follow that pace. */
 const FOLDER_REPOS_TTL_MS = 5 * 60_000
+const OPEN_REPOS_TTL_MS = 30 * 60_000
 
 const ACCOUNT_TTL_MS = 5 * 60_000
 
@@ -157,7 +161,7 @@ export function registerIpc(
   takeOpenFolder: () => string | null, runAccount: AccountRunner, tickets: TicketStore, mockups: MockupStore,
   prGateway: PrGateway,
   onRecentRepo: () => void = () => undefined
-): void {
+): { reviewQueue: ReviewQueueService } {
   registerSessionIpc(store, sessions)
   registerTerminalIpc(store, terminals, broadcast)
   ipcMain.handle('app:takeOpenFolder', () => {
@@ -187,10 +191,22 @@ export function registerIpc(
   })
   autoMerges.start()
   const cleanupLock = createCwdLock()
+  // Opened folders are walked again only when the list changes, or past the TTL: not on every 5-minute refresh.
+  const openRepos = new TtlCache<LocalRepo[]>(OPEN_REPOS_TTL_MS)
+  // The PRs waiting for me, any repo; matched to the open ones by their GitHub remotes.
+  const reviewQueue = createReviewQueue({
+    fetch: () => prGateway.reviewQueue(),
+    localRepos: () => openRepos.get(JSON.stringify(store.recentRepos), async () =>
+      localRepos((await listDepsRepos(store.recentRepos)).flatMap((e) => e.repos ?? []))),
+    broadcast, focused: () => BrowserWindow.getFocusedWindow() !== null, now: () => new Date(),
+    setInterval: (fn, ms) => setInterval(fn, ms)
+  })
+  reviewQueue.start()
   registerPrIpc({
     handle: (name, fn) => { ipcMain.handle(name, (_e, ...args: unknown[]) => fn(...args)) },
     gateway: prGateway, currentBranch, onPrStateChanged: async (cwd) => { prs.expire(await mainWorktreeRoot(cwd).catch(() => cwd)) },
-    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges, onTabMerge: (cwd, n) => store.setTabMerge(cwd, n), tabMergeOf: (cwd) => store.tabMerge(cwd), lock: cleanupLock
+    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges, onTabMerge: (cwd, n) => store.setTabMerge(cwd, n), tabMergeOf: (cwd) => store.tabMerge(cwd), lock: cleanupLock,
+    reviewQueue
   })
   const orphans = new OrphanTracker()
   const live: LiveProcesses = {
@@ -474,4 +490,5 @@ export function registerIpc(
       clearSharedReads()
     }
   })
+  return { reviewQueue }
 }

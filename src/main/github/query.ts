@@ -1,3 +1,4 @@
+import { sameRepo, type ReviewQueuePr, type ReviewReason } from '../../shared/reviewQueue'
 import type { CheckOutcome, MergeMethod, PrComment, PrCommit, PrCheck, PrDetail, PrFile, PrReviewState, PrReviewer, PrState, PrThread, PrTimelineItem, PrUser } from '../../shared/pr'
 
 /** The one read of the PR tab. Every connection stops at 100: `truncated` says how many more GitHub has. */
@@ -363,4 +364,71 @@ export function parsePrDetail(raw: unknown, viewerLogin: string): PrDetail {
 /** The viewer's login from the same answer. */
 export function viewerOf(raw: unknown): string {
   return str(obj(obj(obj(raw).data).viewer), 'login')
+}
+
+/** GitHub's search syntax for each reason a PR waits for the viewer. `review-requested` counts their teams too. */
+export const REVIEW_SEARCHES: Record<ReviewReason, string> = {
+  review: 'is:pr is:open review-requested:@me archived:false',
+  assigned: 'is:pr is:open assignee:@me archived:false',
+}
+
+/** Both searches in one call. 100 each: past that, the queue is no longer a queue. */
+export const REVIEW_QUEUE_QUERY = `query($review: String!, $assigned: String!) {
+  review: search(query: $review, type: ISSUE, first: 100) { nodes { __typename ...queuePr } }
+  assigned: search(query: $assigned, type: ISSUE, first: 100) { nodes { __typename ...queuePr } }
+}
+fragment queuePr on PullRequest {
+  number
+  title
+  url
+  isDraft
+  updatedAt
+  headRefName
+  author { __typename login }
+  repository { owner { login } name }
+  headRepository { owner { login } name }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+}`
+
+function slug(v: unknown): { owner: string; name: string } {
+  const o = obj(v)
+  return { owner: str(obj(o.owner), 'login'), name: str(o, 'name') }
+}
+
+function queuePr(n: Obj, reason: ReviewReason): ReviewQueuePr {
+  const base = slug(n.repository)
+  // null: the fork was deleted, its head can only come from the base's `pull/N/head`
+  const headRepo = n.headRepository === null || n.headRepository === undefined ? null : slug(n.headRepository)
+  const last = nodes(n, 'commits').map((c) => obj(c.commit))[0]
+  return {
+    ...base,
+    number: int(n, 'number'),
+    title: str(n, 'title'),
+    url: str(n, 'url'),
+    author: user(n.author),
+    head: str(n, 'headRefName'),
+    headRepo,
+    fork: headRepo === null || !sameRepo(headRepo, base),
+    draft: bool(n, 'isDraft'),
+    updatedAt: str(n, 'updatedAt'),
+    checks: last ? rollupOutcome(last.statusCheckRollup) : null,
+    reasons: [reason],
+  }
+}
+
+/** `gh api graphql` output for {@link REVIEW_QUEUE_QUERY}: one row per PR, its reasons merged, newest update first. */
+export function parseReviewQueue(raw: unknown): ReviewQueuePr[] {
+  const data = obj(obj(raw).data)
+  const byKey = new Map<string, ReviewQueuePr>()
+  for (const reason of Object.keys(REVIEW_SEARCHES) as ReviewReason[]) {
+    // An Issue matches the fragment with no field: `{}`.
+    for (const n of nodes(data, reason).filter((x) => x.__typename === 'PullRequest')) {
+      const pr = queuePr(n, reason)
+      const key = `${pr.owner.toLowerCase()}/${pr.name.toLowerCase()}#${pr.number}`
+      const seen = byKey.get(key)
+      if (seen) seen.reasons.push(reason)
+      else byKey.set(key, pr)
+    }
+  }
+  return [...byKey.values()].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
 }

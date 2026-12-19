@@ -3,6 +3,7 @@ import { MAX_PR_BODY, type AutoMergeEntry, type CleanupRequest, type MergeMethod
 import type { AppStore } from '../appStore'
 import { clearSharedReads } from '../git/sharedReads'
 import type { AutoMergeWatch } from './autoMergeWatch'
+import type { ReviewQueueService } from './reviewQueue'
 import type { CwdLock } from './mergedWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './cleanup'
 import { isGhUnavailable, type PrGateway } from './gateway'
@@ -166,6 +167,7 @@ export interface PrIpcDeps {
   tabMergeOf: (cwd: string) => number | undefined
   /** Shared with the merged-PR watch: one cleanup per worktree at a time. */
   lock: CwdLock
+  reviewQueue: Pick<ReviewQueueService, 'refresh'>
 }
 
 const STATE_CHANGING = new Set<PrAction['type']>(['merge', 'close', 'reopen'])
@@ -181,6 +183,8 @@ export function registerPrIpc(d: PrIpcDeps): void {
       throw e
     })
   })
+  // Never rejects: gh logged out or offline comes back in the queue's `error`.
+  d.handle('pr:reviewQueue', () => d.reviewQueue.refresh())
   d.handle('pr:view', (cwd, number) => {
     assertCwd(cwd)
     assertNumber(number)
@@ -215,6 +219,8 @@ export function registerPrIpc(d: PrIpcDeps): void {
     // Turned off, the auto-merge no longer belongs to the tab: a merge on GitHub is then the watch's.
     if (a.type === 'autoMerge' && !a.enable && d.tabMergeOf(cwd) === number) d.onTabMerge(cwd, null)
     if (STATE_CHANGING.has(a.type)) await d.onPrStateChanged(cwd)
+    // A review sent may end the request: the queue learns it now, not in 5 minutes.
+    if (a.type === 'review') void d.reviewQueue.refresh()
     return result
   })
   d.handle('pr:cleanup', async (cwd, raw) => {

@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { PrDetail, PrOptions, PrState } from '../../shared/pr'
+import type { ReviewQueuePr } from '../../shared/reviewQueue'
 import type { BranchPrState } from '../git/pr'
 import { ghGateway, type PrGateway } from './gateway'
 
@@ -12,6 +13,10 @@ interface Fixture {
   failedLog?: string
   /** A merge queue takes the PR: `merge` goes through and leaves it open. */
   mergeQueue?: boolean
+  /** The PRs waiting for the viewer; a review sent on `detail` drops its `review` reason. */
+  reviewQueue?: ReviewQueuePr[]
+  /** `reviewQueue` rejects as gh does when logged out. */
+  reviewQueueUnavailable?: boolean
 }
 
 export interface FakeGatewayOptions {
@@ -30,6 +35,7 @@ const BRANCH_STATE: Record<PrState, BranchPrState> = { open: 'open', draft: 'ope
 export function fakeGateway(o: FakeGatewayOptions): PrGateway {
   const fixture = JSON.parse(readFileSync(o.file, 'utf8')) as Fixture
   const pr = fixture.detail
+  let queue = fixture.reviewQueue ?? []
   const guard = (): void => {
     if (o.failFile && existsSync(o.failFile)) throw new Error('GitHub (gh) : hors ligne')
   }
@@ -69,6 +75,11 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
       if (!states.has(pr.head)) states.set(pr.head, BRANCH_STATE[pr.state])
       return states
     },
+    async reviewQueue() {
+      guard()
+      if (fixture.reviewQueueUnavailable) throw new Error('GitHub (gh) : To get started with GitHub CLI, please run:  gh auth login')
+      return clone(queue)
+    },
     async act(_cwd, number, a) {
       guard()
       if (o.logFile) appendFileSync(o.logFile, JSON.stringify({ number, action: a }) + '\n')
@@ -91,6 +102,10 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
         case 'review':
           pr.timeline.push({ kind: 'review', at: at(), author: me(), state: a.event === 'APPROVE' ? 'APPROVED' : 'CHANGES_REQUESTED', body: a.body })
           pr.reviewDecision = a.event === 'APPROVE' ? 'APPROVED' : 'CHANGES_REQUESTED'
+          // GitHub drops the request once the review is in
+          queue = queue
+            .map((q) => (q.owner === pr.repo.owner && q.name === pr.repo.name && q.number === pr.number ? { ...q, reasons: q.reasons.filter((r) => r !== 'review') } : q))
+            .filter((q) => q.reasons.length > 0)
           break
         case 'editBody':
           pr.body = a.body
