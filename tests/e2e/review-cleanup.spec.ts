@@ -183,3 +183,18 @@ test('a closed fork PR: the worktree and its pr/<n> branch go', async () => {
   expect(existsSync(wt)).toBe(false)
   expect(git(['branch', '--list', 'pr/91-*'])).toBe('')
 })
+
+test('a review worktree removed some other way leaves no cleanup to offer', async () => {
+  await pushPr(87, 'feat/gtin-lookup')
+  await launch()
+  await toReview()
+  await row(87).getByRole('button', { name: 'Tester' }).click()
+  await expect(row(87).getByTestId('review-test')).toContainText('Rien à lancer')
+  const wt = join(repo.path, '.worktrees', 'feat-gtin-lookup')
+  await page.evaluate(([p, a]) => window.canopy.prAct(p, 87, a), [wt, MERGE] as const)
+  await refresh()
+  await expect(done(87)).toHaveCount(1)
+  // As the sidebar or the merged-PR watch would: the row goes without « Actualiser ».
+  await page.evaluate(([r, p]) => window.canopy.removeWorktree(r, p, false), [repo.path, wt] as const)
+  await expect(done(87)).toHaveCount(0)
+})

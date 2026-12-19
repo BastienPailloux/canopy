@@ -226,8 +226,10 @@ export function registerIpc(
   /** Removes a worktree, ends what ran there and forgets what the store kept for it. */
   const removeAndForget = async (repo: string, path: string, force: boolean): Promise<void> => {
     await removeAndStop(repo, path, force, live, removeWorktree)
-    forgetWorktree(store, path)
+    const reviewed = forgetWorktree(store, path)
     clearSharedReads()
+    // Removed by the merged-PR watch or the sidebar: its « Relectures terminées » row must go too.
+    if (reviewed) void reviewQueue.refresh()
   }
   // PRs merged on GitHub outside the tab close their worktree, without a dialog.
   const mergedWatch = createMergedWatch({

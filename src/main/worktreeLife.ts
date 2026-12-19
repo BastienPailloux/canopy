@@ -10,13 +10,18 @@ export interface LiveProcesses {
   killTerminals: (cwd: string) => void
 }
 
-/** What the store keeps of a worktree, forgotten once it is removed: its ports may go to another one. */
-export function forgetWorktree(store: Pick<AppStore, 'forgetBranchHistory' | 'setAutoMerge' | 'setTabMerge' | 'forgetPorts' | 'setReviewWorktree'>, path: string): void {
+/**
+ * What the store keeps of a worktree, forgotten once it is removed: its ports may go to another one. True when it was
+ * opened for a review: the review queue then offers a cleanup that has nothing left to clean.
+ */
+export function forgetWorktree(store: Pick<AppStore, 'forgetBranchHistory' | 'setAutoMerge' | 'setTabMerge' | 'forgetPorts' | 'setReviewWorktree' | 'reviewWorktrees'>, path: string): boolean {
+  const reviewed = Object.hasOwn(store.reviewWorktrees(), path)
   store.forgetBranchHistory(path)
   store.setAutoMerge(path, null)
   store.setTabMerge(path, null)
   store.forgetPorts(path)
   store.setReviewWorktree(path, null)
+  return reviewed
 }
 
 /** Removes the worktree, then ends what ran there: they would sit in a folder that is gone. If git refuses, nothing stops. */
