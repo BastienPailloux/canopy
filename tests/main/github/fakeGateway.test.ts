@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeGateway, selectPrGateway } from '../../../src/main/github/fakeGateway'
 import { isGhUnavailable } from '../../../src/main/github/gateway'
 
@@ -153,5 +153,43 @@ describe('fakeGateway review queue', () => {
     expect(await g.prState('/r', { owner: 'acme', name: 'passports' }, 91)).toBe('closed')
     expect(await g.prState('/r', { owner: 'acme', name: 'passports' }, 87)).toBe('open')
     expect((await g.reviewQueue()).map((p) => p.number)).toEqual([87, 12])
+  })
+})
+
+describe('fakeGateway Copilot review', () => {
+  const withReview = (): string => {
+    const f = JSON.parse(readFileSync(file, 'utf8'))
+    f.copilotReview = {
+      afterMs: 60_000, state: 'COMMENTED', body: 'Overview',
+      threads: [{ id: 'PRRT_cop1', path: 'src/a.ts', line: 3, startLine: null, diffHunk: '@@ -1 +1 @@', resolved: false, outdated: false,
+        comments: [{ id: 'RC_cop1', databaseId: 501, author: { login: 'Copilot', bot: true }, body: 'Null check', createdAt: '2026-12-20T10:00:00Z' }] }]
+    }
+    const custom = join(tmp(), 'pr.json')
+    writeFileSync(custom, JSON.stringify(f))
+    return custom
+  }
+  afterEach(() => { vi.useRealTimers() })
+
+  it('a Copilot request is pending, then its review and threads land once afterMs has passed', async () => {
+    vi.useFakeTimers()
+    const g = fakeGateway({ file: withReview() })
+    await g.act('/r', 87, { type: 'reviewers', add: ['copilot'], remove: [] })
+    let pr = await g.view('/r', 87)
+    expect(pr.reviewers.find((r) => r.login === 'copilot')?.status).toBe('pending')
+    expect(pr.timeline.some((i) => i.kind === 'review' && i.author.login === 'Copilot')).toBe(false)
+    vi.advanceTimersByTime(60_000)
+    pr = await g.view('/r', 87)
+    expect(pr.reviewers.find((r) => r.login === 'copilot')?.status).toBe('commented')
+    expect(pr.timeline.filter((i) => i.kind === 'review' && i.author.login === 'Copilot')).toHaveLength(1)
+    expect(pr.timeline.some((i) => i.kind === 'thread' && i.thread.id === 'PRRT_cop1')).toBe(true)
+    // Delivered once.
+    expect((await g.view('/r', 87)).timeline.filter((i) => i.kind === 'review' && i.author.login === 'Copilot')).toHaveLength(1)
+  })
+
+  it('no review without a request', async () => {
+    vi.useFakeTimers()
+    const g = fakeGateway({ file: withReview() })
+    vi.advanceTimersByTime(120_000)
+    expect((await g.view('/r', 87)).timeline.some((i) => i.kind === 'review' && i.author.login === 'Copilot')).toBe(false)
   })
 })

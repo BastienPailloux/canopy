@@ -32,7 +32,11 @@ export interface SessionManagerDeps {
    * The `canopy` MCP server of a session, on the tickets and mockups of `repoRoot`. Called once per session;
    * `mode` reads the session's current mode, which `setMode` or Claude may change mid-session.
    */
-  canopyServer?: (ctx: { repoRoot: string; mode: () => PermissionMode }) => McpSdkServerConfigWithInstance
+  /**
+   * `signal` is aborted when the session is interrupted or ends, so that a long canopy tool (waiting for a review)
+   * stops with it; after an interruption it returns a fresh one.
+   */
+  canopyServer?: (ctx: { repoRoot: string; cwd: string; mode: () => PermissionMode; signal: () => AbortSignal }) => McpSdkServerConfigWithInstance
 }
 
 type EventMap = { [K in keyof SessionEvents]: [SessionEvents[K]] }
@@ -63,6 +67,8 @@ interface Session {
   initialized: boolean
   reported?: SessionState
   closed: boolean
+  /** Ends the canopy tools still running: an interruption, or the session's end. */
+  tools: AbortController
 }
 
 /**
@@ -160,10 +166,12 @@ export class SessionManager extends EventEmitter<EventMap> {
     const canUseTool: CanUseTool = (toolName, toolInput, opts) =>
       session ? this.askPermission(session, toolName, toolInput, opts) : Promise.resolve(WITHDRAWN)
     const mode = (): PermissionMode => session?.mode ?? o.mode ?? 'default'
+    const tools = new AbortController()
+    const signal = (): AbortSignal => (session ?? { tools }).tools.signal
 
     let q: Query
     try {
-      const canopy = this.deps.canopyServer?.({ repoRoot: o.repoRoot ?? cwd, mode })
+      const canopy = this.deps.canopyServer?.({ repoRoot: o.repoRoot ?? cwd, cwd, mode, signal })
       q = this.deps.query({ prompt: input.iterable, options: this.options(cwd, sessionId, o, canUseTool, this.makeCopiesDir(localId), canopy) })
     } catch (err) {
       input.close()
@@ -174,7 +182,7 @@ export class SessionManager extends EventEmitter<EventMap> {
 
     const s: Session = {
       localId, sessionId, cwd, title: o.content.text, startedAt: Date.now(), query: q, input,
-      mode: o.mode ?? 'default', turn: 'idle', pending: new Map(), terminalCommands: new Set(), initialized: false, closed: false
+      mode: o.mode ?? 'default', turn: 'idle', pending: new Map(), terminalCommands: new Set(), initialized: false, closed: false, tools
     }
     session = s
     this.sessions.set(localId, s)
@@ -195,7 +203,11 @@ export class SessionManager extends EventEmitter<EventMap> {
   }
 
   async interrupt(localId: string): Promise<void> {
-    await this.sessions.get(localId)?.query.interrupt()
+    const s = this.sessions.get(localId)
+    if (!s) return
+    s.tools.abort()
+    s.tools = new AbortController()
+    await s.query.interrupt()
   }
 
   async setMode(localId: string, mode: PermissionMode): Promise<void> {
@@ -460,6 +472,7 @@ export class SessionManager extends EventEmitter<EventMap> {
   private close(s: Session, state: 'stopped' | 'error', error?: string): void {
     if (s.closed) return
     s.closed = true
+    s.tools.abort()
     this.sessions.delete(s.localId)
     s.input.close()
     try {
