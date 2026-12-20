@@ -26,6 +26,11 @@ export interface CanopyToolDeps {
 
 type Args = Record<string, unknown>
 
+/** Every canopy write tool starts with this. */
+export function refuseInPlanMode(mode: PermissionMode): void {
+  if (mode === 'plan') throw new Error('Mode plan : Canopy ne modifie rien tant que la session est en mode plan.')
+}
+
 const NOT_CONNECTED = "Canopy n'est pas connecté à Linear."
 
 /** Case- and accent-insensitive form used for searching. */
@@ -196,7 +201,7 @@ export function createCanopyTools(deps: CanopyToolDeps): Record<CanopyToolName, 
 
   /** Refuses writes while the session is in plan mode; read at each call because the mode can change mid-session. */
   const guarded = (fn: (args: Args) => Promise<unknown>) => async (args: Args): Promise<unknown> => {
-    if (deps.mode() === 'plan') throw new Error('Mode plan : Canopy ne modifie rien tant que la session est en mode plan.')
+    refuseInPlanMode(deps.mode())
     return fn(args)
   }
 

@@ -69,6 +69,12 @@ export const isClaudeReply = (body: string): boolean => {
   const text = body.trimEnd()
   return text === CLAUDE_SIGNATURE || text.endsWith(`\n${CLAUDE_SIGNATURE}`)
 }
+
+/**
+ * Shown as Claude's: anyone can type the signature, so only the viewer's own comments count. Claude replies
+ * through `gh` under the viewer's account.
+ */
+export const isViewerClaudeReply = (c: PrComment, viewerLogin: string): boolean => c.author.login === viewerLogin && isClaudeReply(c.body)
 /** GitHub refuses a body or comment longer than this. */
 export const MAX_PR_BODY = 65_536
 

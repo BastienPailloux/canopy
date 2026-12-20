@@ -47,7 +47,7 @@ export const DEFAULT_WORKFLOWS: readonly Workflow[] = [{
     '',
     '1. Lance /adv-code-review et traite les retours pertinents.',
     '2. Fais la PR vers {base} avec /prdesc.',
-    '3. Demande une review lite à GitHub Copilot, puis traite ses retours pertinents.',
+    '3. Demande une review à GitHub Copilot avec l\'outil request_pr_review, attends-la avec wait_pr_review (pas de gh en boucle), puis traite ses retours pertinents. Si elle n\'arrive pas, arrête-toi et dis-le-moi.',
     '4. Merge la PR avec gh. Ne merge jamais vers master et ne pousse jamais sur master.'
   ].join('\n'),
   target: 'current',

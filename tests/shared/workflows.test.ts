@@ -104,6 +104,10 @@ describe('DEFAULT_WORKFLOWS', () => {
     const { prompt } = DEFAULT_WORKFLOWS[0]
     expect(promptCommands(prompt)).toEqual(['adv-code-review', 'prdesc'])
     expect(prompt).toContain('Copilot')
+    // The canopy tools ask and wait: no gh polling, no merge before the review is back.
+    expect(prompt.indexOf('request_pr_review')).toBeGreaterThan(prompt.indexOf('/prdesc'))
+    expect(prompt.indexOf('wait_pr_review')).toBeGreaterThan(prompt.indexOf('request_pr_review'))
+    expect(prompt.indexOf('wait_pr_review')).toBeLessThan(prompt.search(/merge/i))
     expect(prompt).toMatch(/merge/i)
     expect(prompt).toMatch(/jamais[^\n]*master/)
   })

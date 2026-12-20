@@ -43,6 +43,7 @@ import { createQuitFlow, linearCounts, quitDetail, type RunningCounts, type Unsa
 import { selectQuery } from './sessions/fakeQuery'
 import { SessionManager } from './sessions/SessionManager'
 import { createCanopyServer } from './mcp/canopyServer'
+import { currentBranch } from './git/switchBranch'
 import { TerminalManager } from './terminal/TerminalManager'
 import { createUpdater, type Updater } from './update/updater'
 
@@ -198,6 +199,8 @@ void app.whenReady().then(async () => {
   const tickets = new TicketStore()
   // One instance for the IPC and Claude's tools: it serializes the writes of each registry file.
   const mockups = new MockupStore()
+  // One gateway for the PR tab and Claude's review tools: they share its cache of each worktree's repo.
+  const prGateway = selectPrGateway({ isPackaged: app.isPackaged, env: process.env })
   const sessions = new SessionManager({
     query: selectQuery(query, { isPackaged: app.isPackaged, env: process.env }),
     listSessions,
@@ -208,8 +211,9 @@ void app.whenReady().then(async () => {
     isTrusted: (repoRoot) => store.isRepoTrusted(repoRoot),
     attachmentsDir: join(app.getPath('userData'), 'attachments'),
     // Only called when a session starts, after the Linear objects below exist.
-    canopyServer: ({ repoRoot, mode }) => createCanopyServer({
-      repoRoot, mode, tickets, mockups, linear: linearClient, edits: linearEdits, sync: linearSync
+    canopyServer: ({ repoRoot, cwd, mode, signal }) => createCanopyServer({
+      repoRoot, mode, tickets, mockups, linear: linearClient, edits: linearEdits, sync: linearSync,
+      pr: { cwd, gateway: prGateway, branch: currentBranch, signal }
     })
   })
   const lsp = new LspPool({ env: () => Promise.resolve(currentEnv()) })
@@ -263,7 +267,7 @@ void app.whenReady().then(async () => {
   })
   const { reviewQueue } = registerIpc(store, sessions, lsp, terminals, (counts) => { unsaved = counts }, () => openFolders.take(),
     selectAccountRunner(claudeAuthRunner({ executable: claudeExecutablePath, env: currentEnv }), { isPackaged: app.isPackaged, env: process.env }),
-    tickets, mockups, selectPrGateway({ isPackaged: app.isPackaged, env: process.env }),
+    tickets, mockups, prGateway,
     () => { void depsHooks?.onRecentReposChanged().catch((e: unknown) => { console.error('deps check of a new repo failed', e) }) })
   const launchDeps = {
     tickets, store,

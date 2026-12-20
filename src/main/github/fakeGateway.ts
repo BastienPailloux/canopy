@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { PrDetail, PrOptions, PrState } from '../../shared/pr'
+import { isCopilot, type PrDetail, type PrOptions, type PrReviewState, type PrState, type PrThread } from '../../shared/pr'
 import type { ReviewQueuePr } from '../../shared/reviewQueue'
 import type { BranchPrState } from '../git/pr'
 import { ghGateway, type PrGateway } from './gateway'
@@ -17,6 +17,8 @@ interface Fixture {
   reviewQueue?: ReviewQueuePr[]
   /** `reviewQueue` rejects as gh does when logged out. */
   reviewQueueUnavailable?: boolean
+  /** Copilot's review: submitted `afterMs` after it is requested, with its threads, read by the next `view`. */
+  copilotReview?: { afterMs: number; state: PrReviewState; body: string; threads?: PrThread[] }
 }
 
 export interface FakeGatewayOptions {
@@ -47,6 +49,16 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
   const at = (): string => new Date().toISOString()
   let seq = 0
   const me = (): { login: string; bot: boolean } => ({ login: pr.viewerLogin, bot: false })
+  /** When Copilot's review was requested; cleared once it is delivered. */
+  let copilotAsked: number | null = null
+  const deliverCopilot = (): void => {
+    const r = fixture.copilotReview
+    if (!r || copilotAsked === null || Date.now() < copilotAsked + r.afterMs) return
+    copilotAsked = null
+    pr.timeline.push({ kind: 'review', at: at(), author: { login: 'Copilot', bot: true }, state: r.state, body: r.body })
+    for (const thread of r.threads ?? []) pr.timeline.push({ kind: 'thread', at: at(), thread: clone(thread) })
+    for (const rv of pr.reviewers) if (isCopilot(rv.login)) rv.status = r.state === 'APPROVED' ? 'approved' : r.state === 'CHANGES_REQUESTED' ? 'changes' : 'commented'
+  }
 
   return {
     async find(_cwd, branch) {
@@ -55,6 +67,7 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
     },
     async view() {
       guard()
+      deliverCopilot()
       return clone(pr)
     },
     async options() {
@@ -146,6 +159,9 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
         case 'reviewers':
           pr.reviewers = pr.reviewers.filter((r) => !a.remove.includes(r.login))
           for (const login of a.add) if (!pr.reviewers.some((r) => r.login === login)) pr.reviewers.push({ login, kind: login.includes('/') ? 'team' : 'user', status: 'pending' })
+          // A new request, even after an earlier review, is pending again until Copilot answers.
+          for (const r of pr.reviewers) if (isCopilot(r.login) && a.add.some(isCopilot)) r.status = 'pending'
+          if (a.add.some(isCopilot)) copilotAsked = Date.now()
           break
         case 'assignees':
           pr.assignees = [...pr.assignees.filter((l) => !a.remove.includes(l)), ...a.add.filter((l) => !pr.assignees.includes(l))]
