@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, realpath } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { RepoConfig, RepoTrust } from '../shared/api'
+import type { LaunchTrust, RepoConfig, RepoTrust } from '../shared/api'
 import { RepoNotTrustedError } from '../shared/errors'
 import type { AppStore } from './appStore'
 import { git, GitError } from './git/exec'
@@ -78,10 +78,10 @@ function mcpLine(name: string, server: unknown): string {
   return target === '' ? name : `${name}: ${target}`
 }
 
-/** The commands `.canopy/config.json` declares. Null if the file exists but is not valid. */
-async function canopyCommands(dir: string): Promise<{ setup: string[]; services: string[] } | null> {
-  const raw = await readFile(join(dir, CONFIG_FILE), 'utf8').catch(() => undefined)
-  if (raw === undefined) return { setup: [], services: [] }
+type Commands = { setup: string[]; services: string[] }
+
+/** The commands a `.canopy/config.json` holding `raw` declares. Null if it is not valid. */
+function commandsOf(raw: string): Commands | null {
   try {
     const config = parseConfig(raw)
     return {
@@ -91,6 +91,12 @@ async function canopyCommands(dir: string): Promise<{ setup: string[]; services:
   } catch {
     return null
   }
+}
+
+/** The commands `.canopy/config.json` declares. Null if the file exists but is not valid. */
+async function canopyCommands(dir: string): Promise<Commands | null> {
+  const raw = await readFile(join(dir, CONFIG_FILE), 'utf8').catch(() => undefined)
+  return raw === undefined ? { setup: [], services: [] } : commandsOf(raw)
 }
 
 /** What a session at `dir` would load: its config files, and the servers of the folders above. Missing files count as empty, unreadable ones are flagged. */
@@ -149,6 +155,23 @@ export async function configHash(dir: string): Promise<string> {
   return hash.digest('hex')
 }
 
+/** The bytes of `.canopy/config.json` at `dir`: null if missing, undefined if unreadable. */
+const readLaunchFile = (dir: string): Promise<Buffer | null | undefined> =>
+  readFile(join(dir, CONFIG_FILE)).catch((err: unknown) => (isMissing(err) ? null : undefined))
+
+/** Its prefix keeps it from ever equalling a `configHash`, so that one kind of approval never stands for the other. */
+function hashLaunchFile(content: Buffer | null | undefined): string {
+  const hash = createHash('sha256').update('launch\0')
+  hash.update(`${content === null ? 'missing' : content === undefined ? 'unreadable' : `bytes:${content.length}`}\0`)
+  if (content) hash.update(content)
+  return hash.digest('hex')
+}
+
+/** Identifies the `.canopy/config.json` at `dir`, and nothing else a session would load. */
+export async function launchHash(dir: string): Promise<string> {
+  return hashLaunchFile(await readLaunchFile(dir))
+}
+
 /**
  * `cwd`'s own `.git` picks the root it reports, so a directory could claim any repo.
  * Only the repo's list, read from its root, says what belongs to it.
@@ -183,5 +206,42 @@ export async function isConfigTrusted(store: AppStore, cwd: string): Promise<boo
 export async function requireTrustedRoot(store: AppStore, cwd: string): Promise<string> {
   const root = await mainWorktreeRoot(cwd)
   if (!(await approvedAt(store, root, cwd))) throw new RepoNotTrustedError()
+  return root
+}
+
+/**
+ * Approved for the terminal: its `.canopy/config.json` (identified by `hash`, read now if not given) by a launch approval,
+ * or its whole config. Never enough for a session.
+ */
+const launchApprovedAt = async (store: AppStore, root: string, cwd: string, hash?: string): Promise<boolean> =>
+  (store.isLaunchApproved(root, hash ?? await launchHash(cwd)) || store.isConfigApproved(root, await configHash(cwd))) && await isWorktreeOf(root, cwd)
+
+/** What the terminal would run at `cwd`, and whether it may. Listed and hashed from one read: what is approved is what was shown. */
+export async function launchTrust(store: AppStore, cwd: string): Promise<LaunchTrust> {
+  const root = await mainWorktreeRoot(cwd)
+  const content = await readLaunchFile(cwd)
+  const hash = hashLaunchFile(content)
+  // A config of the wrong shape is listed as unreadable, as for sessions: the terminal refuses it.
+  const commands = content === null ? { setup: [], services: [] } : content === undefined ? null : commandsOf(content.toString('utf8'))
+  return {
+    repo: root, trusted: await launchApprovedAt(store, root, cwd, hash), configHash: hash,
+    setup: commands?.setup ?? [], services: commands?.services ?? [], unknownFiles: commands === null ? [CONFIG_FILE] : []
+  }
+}
+
+/** Approves the `.canopy/config.json` that was shown, for the terminal only: sessions still ask for their own approval. */
+export async function approveLaunch(store: AppStore, cwd: string, hash: string): Promise<void> {
+  store.approveLaunch(await mainWorktreeRoot(cwd), hash)
+}
+
+/** Whether the terminal may run the config at `cwd`. Unsure is no. */
+export async function isLaunchTrusted(store: AppStore, cwd: string): Promise<boolean> {
+  return mainWorktreeRoot(cwd).then((root) => launchApprovedAt(store, root, cwd)).catch(() => false)
+}
+
+/** The main worktree root of `cwd`. Throws `RepoNotTrustedError` unless the terminal may run the config at `cwd`. */
+export async function requireLaunchTrustedRoot(store: AppStore, cwd: string): Promise<string> {
+  const root = await mainWorktreeRoot(cwd)
+  if (!(await launchApprovedAt(store, root, cwd))) throw new RepoNotTrustedError()
   return root
 }

@@ -1,5 +1,7 @@
 /** A pull request as the PR tab shows it, read from GitHub through `gh` (src/main/github). */
 
+import type { Worktree } from './types'
+
 export type PrState = 'open' | 'draft' | 'merged' | 'closed'
 export type MergeMethod = 'squash' | 'merge' | 'rebase'
 export type CheckOutcome = 'success' | 'failure' | 'pending' | 'neutral'
@@ -67,6 +69,12 @@ export const isClaudeReply = (body: string): boolean => {
   const text = body.trimEnd()
   return text === CLAUDE_SIGNATURE || text.endsWith(`\n${CLAUDE_SIGNATURE}`)
 }
+
+/**
+ * Shown as Claude's: anyone can type the signature, so only the viewer's own comments count. Claude replies
+ * through `gh` under the viewer's account.
+ */
+export const isViewerClaudeReply = (c: PrComment, viewerLogin: string): boolean => c.author.login === viewerLogin && isClaudeReply(c.body)
 /** GitHub refuses a body or comment longer than this. */
 export const MAX_PR_BODY = 65_536
 
@@ -99,4 +107,23 @@ export interface AutoClosedEvent {
     /** HEAD went past the merged head: the branch was taken up again. */
     | { kind: 'ahead' }
     | Exclude<CleanupOutcome, { kind: 'proposeRemoval' }>
+}
+
+/**
+ * What reopening a PR did to its worktree: `dirty` and `diverged` left it as it was, local work first.
+ * `diverged` on a new worktree: the branch already existed with commits of its own.
+ */
+export type PrWorktreeOutcome = 'created' | 'updated' | 'current' | 'dirty' | 'diverged'
+
+/** A PR opened in a worktree (`prOpenWorktree`). */
+export interface PrWorktree {
+  worktree: Worktree
+  branch: string
+  /** The PR's base as a ref of this repo: what its diff is computed against. */
+  base: string
+  outcome: PrWorktreeOutcome
+  /** A fork's PR: its branch cannot be pushed, there is nowhere ours to push it. */
+  review: boolean
+  /** The worktree was created now, not one already on the branch (maybe my own work): only such a one is marked for review. */
+  newWorktree: boolean
 }

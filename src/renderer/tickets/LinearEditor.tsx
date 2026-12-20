@@ -1,7 +1,7 @@
 import { useEffect, useId, useReducer, useRef, useState } from 'react'
 import {
   LINEAR_MAX_TITLE, linearBranchName, readableDescription,
-  type LinearComment, type LinearField, type LinearIssue, type LinearIssueDetail, type LinearStatus, type LinearUser, type PendingEdit
+  type LinearComment, type LinearField, type LinearIssue, type LinearIssueDetail, type LinearRelation, type LinearStatus, type LinearUser, type PendingEdit
 } from '../../shared/linear'
 import { MAX_DESCRIPTION, PRIORITIES, PRIORITY_LABEL, type TicketPriority, ticketKey } from '../../shared/tickets'
 import { basename, useApp } from '../store'
@@ -21,9 +21,9 @@ const FIELD_NAME: Partial<Record<LinearField, string>> = {
   title: 'Titre', statusId: 'Statut', priority: 'Priorité', labels: 'Étiquettes', assigneeId: 'Assigné'
 }
 
-/** A `save` answer has no parent, cycle nor project: those stay from the detail read. */
+/** A `save` answer has no parent, cycle, project nor relations: those stay from the detail read. */
 const mergeAnswer = (d: LinearIssueDetail, i: LinearIssue): LinearIssueDetail =>
-  ({ ...d, ...i, parentId: d.parentId, cycle: d.cycle, project: d.project, children: d.children, comments: d.comments })
+  ({ ...d, ...i, parentId: d.parentId, cycle: d.cycle, project: d.project, children: d.children, comments: d.comments, blocks: d.blocks, blockedBy: d.blockedBy })
 
 /** Screen 3b for a Linear issue: side fields go at once, title and description on blur and on close. */
 export function LinearEditor({ id }: { id: string }): React.JSX.Element {
@@ -64,8 +64,8 @@ function Editor({ id }: { id: string }): React.JSX.Element {
       const p = pending.find((x) => x.id === id)
       if (saver.generation() !== readAt) {
         // A send or an answer came during the read: it may predate them, only the read-only parts are taken.
-        const { children, comments, parentId, cycle, project } = d
-        setDetail((cur) => (cur ? { ...cur, children, comments, parentId, cycle, project } : d))
+        const { children, comments, parentId, cycle, project, blocks, blockedBy } = d
+        setDetail((cur) => (cur ? { ...cur, children, comments, parentId, cycle, project, blocks, blockedBy } : d))
       } else {
         if (saver.reset(d, p, readAt) === 'same') void window.canopy.linearDiscard(id, ['description']).catch(() => undefined)
         setDetail(d)
@@ -244,6 +244,7 @@ function Editor({ id }: { id: string }): React.JSX.Element {
             )}
 
           <SubIssues items={detail.children} />
+          <Relations blockedBy={detail.blockedBy ?? []} blocks={detail.blocks ?? []} />
           <Comments id={id} items={detail.comments}
             onAdded={(c) => setDetail((d) => (d ? { ...d, comments: [...d.comments, c] } : d))} />
         </div>
@@ -328,6 +329,27 @@ function SubIssues(props: { items: LinearIssueDetail['children'] }): React.JSX.E
           <span className="mono">{c.id}</span> <span className="sub-issue-title">{c.title}</span> <span className="status-name">{c.status.name}</span>
         </button>
       ))}
+    </section>
+  )
+}
+
+/** « Bloqué par » and « Bloque », read-only: Canopy does not change Linear relations. */
+function Relations(props: { blockedBy: LinearRelation[]; blocks: LinearRelation[] }): React.JSX.Element | null {
+  if (props.blockedBy.length === 0 && props.blocks.length === 0) return null
+  const list = (title: string, items: LinearRelation[]): React.JSX.Element | null => items.length === 0 ? null : (
+    <>
+      <div className="subtasks-head"><h3>{title}</h3></div>
+      {items.map((r) => (
+        <button key={r.id} className="sub-issue" onClick={() => useApp.getState().setOpenTicket(ticketKey('linear', r.id))}>
+          <span className="mono">{r.id}</span> {r.title !== null && <span className="sub-issue-title">{r.title}</span>}
+        </button>
+      ))}
+    </>
+  )
+  return (
+    <section className="subtasks relations" aria-label="Relations">
+      {list('Bloqué par', props.blockedBy)}
+      {list('Bloque', props.blocks)}
     </section>
   )
 }

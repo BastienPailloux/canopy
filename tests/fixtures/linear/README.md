@@ -14,6 +14,10 @@ More issues may be captured and added later.
 - `whoami.json`: `{user:{id,name,email,displayName,isAdmin,isGuest,isActive}, workspace:{id,name,url}, connection}`.
 - `list_issues_me.json` (limit 50), `list_issues_me_page1.json` (limit 2), `list_issues_me_page2.json`.
 - `get_issue_CAN-n.json`: with the `fields` list of Task 3; `get_issue_CAN-n_default.json`: without `fields`.
+- `get_issue_CAN-2_relations_synthetic.json`: **hand-made, not captured**. `get_issue_CAN-2.json` plus a `relations` object
+  `{blocks, blockedBy, relatedTo, duplicateOf}` whose lists hold `{id, title}`: the names are those `save_issue` takes, the shape is a guess
+  (the workspace had no relation). `src/main/linear/parse.ts` (`relationsOf`) leaves out any other shape without failing the issue.
+  To replace by a real capture: add a blocking relation between two CAN issues in Linear, then `get_issue` with `fields` = `DETAIL_FIELDS`.
 - `get_issue_unknown.json`: CAN-9999. `list_comments_CAN-n.json`. `list_issues_children_CAN-3.json`.
 - `list_issue_statuses.json`, `list_issue_labels.json`, `list_users.json`.
 - `patch-*.json`: results of the `save_issue` `patch` probes on CAN-1 (`patch-<probe>-after.json` = `get_issue` re-read after the probe,

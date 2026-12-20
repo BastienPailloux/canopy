@@ -5,19 +5,23 @@ import type { Activity, BaseRef, ChangedFile, ClaudeAccount, Location, Permissio
 import type { CaptureKind } from './capture'
 import type { DepsReport } from './deps'
 import type { ShortcutContext } from './shortcuts'
-import type { LaunchCandidate, LaunchRequest, LaunchTarget, TemplateFields, TemplateList, Ticket, TicketFields, TicketListEntry, TicketPatch, TicketTemplate } from './tickets'
+import type { BlockersInfo, LaunchCandidate, LaunchRequest, LaunchTarget, TemplateFields, TemplateList, Ticket, TicketFields, TicketListEntry, TicketPatch, TicketTemplate } from './tickets'
 import type { WorktreeGroups } from './worktreeGroups'
+import type { Workflow } from './workflows'
 import type { ReleaseNotes, Stash, UpdateState } from './update'
 import type {
   LinearChange, LinearComment, LinearConnection, LinearField, LinearIssue, LinearIssueDetail, LinearLaunchRequest, LinearLink,
   LinearListState, LinearStatus, LinearUser, PendingEdit, SaveResult
 } from './linear'
-import type { AutoMergeEntry, CleanupOutcome, CleanupRequest, CleanupStep, PrActResult, PrAction, PrDetail, PrOptions, PrSummary } from './pr'
+import type { AutoMergeEntry, CleanupOutcome, CleanupRequest, CleanupStep, PrActResult, PrAction, PrDetail, PrOptions, PrSummary, PrWorktree } from './pr'
+import type { ReviewQueue } from './reviewQueue'
 import type { Mockup, MockupChanges, MockupFields, MockupList, MockupViewBounds } from './mockups'
 
 export interface RemovalRisks {
   dirty: number
   unpushed: number
+  /** Files git ignores that the removal deletes, past what an install or a build brings back (`ignoredWork`). */
+  ignored: string[]
   /** Sessions alive in the worktree, idle ones included: removing it stops them. */
   sessions: number
   /** Terminals still running there. */
@@ -102,6 +106,14 @@ export interface CanopyService {
 }
 /** What « Tester la PR » runs: commands to run once, then long-running services. From `.canopy/config.json` or the repo's settings. */
 export interface CanopyConfig { setup: string[]; services: CanopyService[] }
+/** The « Tester la PR » settings of a repo: its setting, and its `.canopy/config.json` to start from (or why it cannot be read). */
+export interface LaunchSettingsState {
+  saved: CanopyConfig | null
+  file: CanopyConfig | null
+  fileError: string | null
+  /** Whether that exact file was approved: if not, its commands are shown with a warning before they can be saved. */
+  fileTrusted: boolean
+}
 
 export type TerminalKind = 'shell' | 'setup' | 'service'
 export interface TerminalInfo {
@@ -131,6 +143,16 @@ export interface RepoTrust extends RepoConfig {
   configHash: string
 }
 
+/** What the terminal would run at a worktree: `.canopy/config.json` alone, approved apart from what sessions load. */
+export interface LaunchTrust extends Pick<RepoConfig, 'setup' | 'services' | 'unknownFiles'> {
+  /** Main worktree root of the repo asked about. */
+  repo: string
+  /** Approved for the terminal, by a launch approval or a full one. */
+  trusted: boolean
+  /** Identifies the `.canopy/config.json` listed here, to approve with `trustLaunch`. */
+  configHash: string
+}
+
 export interface CanopyApi {
   /** Native folder picker. Resolves the opened folder (a repo root, or a parent of repos), or null if cancelled. Rejects if it holds no git repo. */
   openRepo(): Promise<string | null>
@@ -143,6 +165,14 @@ export interface CanopyApi {
   setLastEntry(folder: string, path: string): Promise<void>
   worktreeGroups(folder: string): Promise<WorktreeGroups>
   setWorktreeGroups(folder: string, groups: WorktreeGroups): Promise<void>
+  /** The workflows of the settings, in the user's order. */
+  workflows(): Promise<Workflow[]>
+  /** Adds the workflow, or replaces the one with its id. Rejects with a readable message (unknown variable…) if it is not valid. Resolves the new list. */
+  saveWorkflow(workflow: Workflow): Promise<Workflow[]>
+  /** Resolves the new list. An unknown id changes nothing. */
+  deleteWorkflow(id: string): Promise<Workflow[]>
+  /** `ids` must list every workflow once, else rejects. Resolves the new list. */
+  reorderWorkflows(ids: string[]): Promise<Workflow[]>
   /** Remembers the base branch of a repo, shared by its worktrees; null forgets it. Rejects an unknown branch. */
   setRepoBase(repo: string, branch: string | null): Promise<void>
   /** The remembered base branch of a repo, or null. */
@@ -266,6 +296,13 @@ export interface CanopyApi {
    * A failed launch writes nothing in the ticket. A relaunch replaces the linked branch.
    */
   launchTicket(repo: string, req: LaunchRequest): Promise<{ worktree: string; ticket: Ticket }>
+  /**
+   * The state of each blocker of ticket `id` (PR read with gh; unreadable means active) and, when open PRs lifted them,
+   * the branch to stack the launch on. A launch without `force` is refused while one is active.
+   */
+  ticketBlockers(repo: string, id: string): Promise<BlockersInfo>
+  /** Ids of the tickets of `repo` with at least one active blocker. */
+  blockedTickets(repo: string): Promise<string[]>
   /** Watches the tickets of `repo` for this window, and no other repo: emits `tickets:changed` `{ repo }` (main root). */
   watchTickets(repo: string): Promise<void>
   /**
@@ -303,6 +340,12 @@ export interface CanopyApi {
   linearRefresh(repo: string): Promise<LinearListState>
   /** The PR of `cwd`'s current branch; null when detached, none, or gh is unavailable. */
   prFind(cwd: string): Promise<PrSummary | null>
+  /**
+   * Asks GitHub again for the open PRs where I am a requested reviewer or an assignee, and returns them; never rejects
+   * (gh logged out: `unavailable`, offline: `error`). Main also refreshes every 5 min while focused and on wake, each
+   * change sent as `pr:reviewQueueChanged` with the new `ReviewQueue`.
+   */
+  reviewQueue(): Promise<ReviewQueue>
   prView(cwd: string, number: number): Promise<PrDetail>
   prOptions(cwd: string, number: number): Promise<PrOptions>
   /** The last lines of a failed job's log. */
@@ -312,6 +355,13 @@ export interface CanopyApi {
   prCleanup(cwd: string, req: CleanupRequest): Promise<CleanupOutcome>
   /** Once the worktree is removed: deletes the branch if GitHub says its PR is merged, only at that PR's head. */
   prDeleteLocalBranch(repo: string, branch: string): Promise<CleanupStep>
+  /**
+   * Opens PR `number` of `repo` in a worktree under `.worktrees/`, fork PRs included (then on `pr/<n>-<slug>`, never
+   * pushed), or brings the one already on its branch up to date, local work never overwritten. Its base becomes the branch's.
+   */
+  prOpenWorktree(repo: string, number: number): Promise<PrWorktree>
+  /** Removes a worktree opened for a review (stopping what runs there) and the `pr/<n>-…` branch of a fork. `force`: it has changes. */
+  prRemoveReviewWorktree(path: string, force: boolean): Promise<void>
   /**
    * Follows an auto-merge enabled from the tab, or a merge GitHub queued (null: stops). Once merged, `pr:autoMerged`
    * `{ cwd, repo, req, cleanup }` comes each poll until the renderer stops it; `repo` is `cwd`'s main checkout.
@@ -355,6 +405,10 @@ export interface CanopyApi {
   repoTrust(cwd: string): Promise<RepoTrust>
   /** Approves the config identified by `configHash` for all the worktrees of `cwd`'s repo. */
   trustRepo(cwd: string, configHash: string): Promise<void>
+  /** What the terminal would run at `cwd` (`.canopy/config.json` alone), and whether it may. */
+  launchTrust(cwd: string): Promise<LaunchTrust>
+  /** Approves the `.canopy/config.json` identified by `configHash` for the terminal, in all the worktrees of `cwd`'s repo. Sessions are not covered. */
+  trustLaunch(cwd: string, configHash: string): Promise<void>
   /**
    * Resolves the session's localId. Resuming a session already live resolves its existing localId.
    * Rejects with `REPO_NOT_TRUSTED` (see `isRepoNotTrusted`) unless the config at `cwd` was approved with `trustRepo`.
@@ -388,8 +442,8 @@ export interface CanopyApi {
   removeTerminal(id: string): Promise<void>
   /** The last 2000 lines and the `end` of the `terminal:data` events they include. */
   terminalSnapshot(id: string): Promise<{ data: string; end: number }>
-  /** The « Tester la PR » config set in the settings for `cwd`'s repo, or null when `.canopy/config.json` applies. */
-  launchConfig(cwd: string): Promise<CanopyConfig | null>
+  /** The « Tester la PR » config set in the settings for `cwd`'s repo (null when `.canopy/config.json` applies), with that file as read in the main checkout. */
+  launchConfig(cwd: string): Promise<LaunchSettingsState>
   /** Sets that config for `cwd`'s repo, or removes it with null. Rejects with a readable message if it is not valid. */
   setLaunchConfig(cwd: string, config: CanopyConfig | null): Promise<void>
   /**
@@ -402,6 +456,13 @@ export interface CanopyApi {
    * `PORT_<NAME>` of all of them set to reserved ports, and restarts one already running. Same trust rule as `runSetup`.
    */
   runServices(cwd: string, name?: string): Promise<TerminalInfo[]>
+  /** Like `runServices`, but leaves the ones running as they are: returns every service, started or kept, in the config's order. */
+  resumeServices(cwd: string): Promise<TerminalInfo[]>
+  /**
+   * Resolves once the service of terminal `id` answers on its port (`listening`), ends first (`exited`), takes over
+   * 2 minutes (`timeout`), or started on a port another process held (`taken`).
+   */
+  waitService(id: string): Promise<'listening' | 'exited' | 'timeout' | 'taken'>
   /**
    * Subscribe to a main-process event, such as the `session:<key>` of `SessionEvents`.
    * Returns the unsubscribe function.

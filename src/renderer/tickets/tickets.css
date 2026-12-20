@@ -1108,3 +1108,23 @@ button.parent-line:hover { color: var(--fg); text-decoration: underline; }
   padding: 2px 10px;
   cursor: pointer;
 }
+
+/* Blocking relations: editor section, list mark, launch panel */
+.relation { display: flex; align-items: center; gap: 6px; }
+.relation .sub-issue { flex: 1 1 auto; min-width: 0; }
+.relation-remove {
+  flex: none;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-2);
+  font-size: 14px;
+}
+.relation-remove:hover { color: var(--fg); }
+.relation-add { align-self: stretch; font-size: 12.5px; }
+.blocked-mark { flex: none; color: var(--warn); font-size: 11px; }
+.launch-blockers { display: flex; flex-direction: column; gap: 4px; }
+.launch-blocked { margin: 0; color: var(--warn); font-size: 12.5px; }
+.launch-blocked .link { font-family: var(--mono); font-size: 12px; }
+.launch-actions { gap: 8px; }
+.launch-force { flex: none; height: 38px; border-radius: 8px; padding: 0 14px; }

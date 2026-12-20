@@ -1026,6 +1026,28 @@ test("the canopy server reads the session's current mode", async () => {
   expect(mode?.()).toBe('plan')
 })
 
+test('the canopy server gets the worktree, and a signal that an interruption aborts and the next turn renews', async () => {
+  let ctx: Parameters<NonNullable<SessionManagerDeps['canopyServer']>>[0] | undefined
+  const h = setup({ canopyServer: (c) => { ctx = c; return { type: 'sdk', name: 'canopy', instance: {} } as never } })
+  const id = h.m.start('/repo/.worktrees/x', { content: content('hi'), repoRoot: '/repo' })
+  expect(ctx?.cwd).toBe('/repo/.worktrees/x')
+  const first = ctx!.signal()
+  expect(first.aborted).toBe(false)
+  await h.m.interrupt(id)
+  expect(first.aborted).toBe(true)
+  expect(ctx!.signal().aborted).toBe(false)
+})
+
+test('stopping a session aborts the signal of its canopy tools', () => {
+  let signal: (() => AbortSignal) | undefined
+  const h = setup({ canopyServer: (c) => { signal = c.signal; return { type: 'sdk', name: 'canopy', instance: {} } as never } })
+  const id = h.m.start('/a', { content: content('hi') })
+  const s = signal!()
+  h.m.stop(id)
+  expect(s.aborted).toBe(true)
+  expect(signal!().aborted).toBe(true)
+})
+
 test('setMode switches the mode before the SDK confirms it, and restores it if the SDK refuses', async () => {
   let mode: (() => string) | undefined
   const h = setup({ canopyServer: (ctx) => { mode = ctx.mode; return { type: 'sdk', name: 'canopy', instance: {} } as never } })

@@ -121,3 +121,36 @@ describe('ticket format', () => {
     expect(serializeTicket({ ...t, parent: 'CAN-4' }, unknownFields(x))).toMatch(/parent: CAN-4\n(?![\s\S]*parent:)/)
   })
 })
+
+describe('blockedBy', () => {
+  it('parses and writes blockedBy as a flow list', () => {
+    const t = parseTicket(minimal('x', 'blockedBy: [CAN-3, CAN-4]\n'), 'DPP-1')
+    expect(t.blockedBy).toEqual(['CAN-3', 'CAN-4'])
+    const out = serializeTicket(t)
+    expect(out).toContain('blockedBy: [CAN-3, CAN-4]\n')
+    expect(parseTicket(out, 'DPP-1').blockedBy).toEqual(['CAN-3', 'CAN-4'])
+  })
+
+  it('writes no key when there is no blocker', () => {
+    expect(serializeTicket({ ...full, blockedBy: [] })).not.toContain('blockedBy')
+    expect(parseTicket(serializeTicket(full), full.id).blockedBy).toBeUndefined()
+  })
+
+  it('drops duplicates and the ticket itself', () => {
+    expect(parseTicket(minimal('x', 'blockedBy: [CAN-3, CAN-3, DPP-1]\n'), 'DPP-1').blockedBy).toEqual(['CAN-3'])
+  })
+
+  it('is not an unknown field when valid', () => {
+    expect(unknownFields(minimal('x', 'blockedBy: [CAN-3]\n'))).not.toHaveProperty('blockedBy')
+  })
+
+  it('an invalid list written by hand is ignored but stays in the file until blockers are set', () => {
+    const x = minimal('x', "blockedBy: [CAN-3, 'pas un id']\n")
+    const t = parseTicket(x, 'DPP-1')
+    expect(t.blockedBy).toBeUndefined()
+    const kept = serializeTicket({ ...t, title: 'T2' }, unknownFields(x))
+    expect(kept).toContain('pas un id')
+    expect(serializeTicket({ ...t, blockedBy: ['CAN-9'] }, unknownFields(x))).toMatch(/blockedBy: \[CAN-9\]\n(?![\s\S]*blockedBy:)/)
+    expect(parseTicket(minimal('x', 'blockedBy: CAN-3\n'), 'DPP-1').blockedBy).toBeUndefined()
+  })
+})

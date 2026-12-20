@@ -35,6 +35,16 @@ L'état brouillon se teste en passant `isDraft` à `true` sur la réponse lue.
 gh pr list --head feat/linear-tickets --state all --limit 1 --json number,state,title,url,isCrossRepository,isDraft
 ```
 
+## `review-queue.json`
+
+Réponse **construite à la main** pour `REVIEW_QUEUE_QUERY` (`src/main/github/query.ts`) : la forme a été vérifiée en direct le 2026-12-19 (gh 2.61.0), mais les PR réelles venaient de dépôts privés et n'ont pas été gardées. Dépôts, logins et titres inventés. Elle contient : la PR `acme/passports#87` dans les deux recherches (relecture et assignation), une PR de fork en brouillon sans checks dont le titre contient du HTML, une PR de Dependabot dont le fork a été supprimé (`headRepository: null`) et une PR seulement assignée dont l'auteur est supprimé (`author: null`). Chaque PR porte un `authorAssociation` (`MEMBER` pour #87, des valeurs extérieures pour les autres), ajouté à la main quand la requête l'a demandé.
+
+```sh
+gh api graphql -f review='is:pr is:open review-requested:@me archived:false' -f assigned='is:pr is:open assignee:@me archived:false' -F query=@review-queue.graphql
+```
+
+Dans `pr.json`, `reviewQueue` est la liste que rend le faux gateway (déjà fusionnée, au format `ReviewQueuePr`) ; une revue envoyée sur la PR #87 lui retire le motif `review`. `reviewQueueUnavailable: true` fait répondre comme un gh non connecté.
+
 ## Comportement constaté de l'API
 
 - `timelineItems(itemTypes: …)` : `totalCount` compte **tous** les éléments de la chronologie, filtre ignoré (57 pour la PR #9) ; seul `filteredCount` (50) compte les types demandés. La troncature se calcule donc sur `filteredCount`.
@@ -42,6 +52,7 @@ gh pr list --head feat/linear-tickets --state all --limit 1 --json number,state,
 - Le `diffHunk` est porté par chaque commentaire, pas par le fil.
 - Les bots ont un `login` sans suffixe `[bot]` en GraphQL (`copilot-pull-request-reviewer`), `__typename: "Bot"`.
 - `gh api graphql -f query=@fichier` n'ouvre pas le fichier : seul `-F` lit `@fichier`.
+- `search(type: ISSUE)` peut rendre des tickets : le fragment `on PullRequest` leur donne `{}`, d'où le `__typename` demandé à côté.
 
 ## Actions d'écriture (non vérifiées en direct)
 

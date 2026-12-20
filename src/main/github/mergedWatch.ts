@@ -11,6 +11,17 @@ export interface CwdLock {
   tryRun<T>(cwd: string, fn: () => Promise<T>): Promise<T | null>
 }
 
+/** `fn` holding `cwd`; rejects, without running it, while another cleanup or removal of the worktree is under way. */
+export async function runExclusive<T>(lock: CwdLock, cwd: string, fn: () => Promise<T>): Promise<T> {
+  let ran = false
+  const result = await lock.tryRun(cwd, async () => {
+    ran = true
+    return fn()
+  })
+  if (!ran) throw new Error('Un nettoyage de ce worktree est déjà en cours')
+  return result as T
+}
+
 export function createCwdLock(): CwdLock {
   const held = new Set<string>()
   return {

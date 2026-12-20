@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { PR_QUERY, parsePrDetail } from '../../../src/main/github/query'
+import { PR_QUERY, REVIEW_QUEUE_QUERY, REVIEW_SEARCHES, parsePrDetail, parseReviewQueue } from '../../../src/main/github/query'
 
 const FIXTURES = join(__dirname, '../../fixtures/gh')
 // A fresh copy each time: tests edit the raw answer.
@@ -168,4 +168,70 @@ test('marks truncated checks of the last commit', () => {
   const raw = fixture('view-open.json')
   prOf(raw).lastCommit.nodes[0].commit.statusCheckRollup.contexts.totalCount = 104
   expect(parsePrDetail(raw, 'x').truncated.checks).toBe(100)
+})
+
+test('the review queue query asks both searches with one fragment', () => {
+  const q = REVIEW_QUEUE_QUERY.replace(/\s+/g, ' ')
+  expect(q).toContain('review: search(query: $review, type: ISSUE, first: 100) { nodes { __typename ...queuePr } }')
+  expect(q).toContain('assigned: search(query: $assigned, type: ISSUE, first: 100)')
+  expect(q).toContain('headRepository { owner { login } name }')
+  expect(REVIEW_SEARCHES).toEqual({ review: 'is:pr is:open review-requested:@me archived:false', assigned: 'is:pr is:open assignee:@me archived:false' })
+})
+
+test('parses the review queue: one row per PR, both reasons merged, newest first', () => {
+  const prs = parseReviewQueue(fixture('review-queue.json'))
+  expect(prs.map((p) => `${p.owner}/${p.name}#${p.number}`)).toEqual(['acme/passports#90', 'acme/passports#87', 'acme/docs#12', 'acme/web#4'])
+  expect(prs.find((p) => p.number === 87)).toEqual({
+    owner: 'acme', name: 'passports', number: 87, title: 'feat(products): look up passports by GTIN',
+    url: 'https://github.com/acme/passports/pull/87', author: { login: 'camille-r', bot: false }, head: 'feat/gtin-lookup',
+    headRepo: { owner: 'acme', name: 'passports' }, fork: false, draft: false, updatedAt: '2026-12-18T09:12:00Z',
+    checks: 'failure', reasons: ['review', 'assigned'], outsider: false,
+  })
+  expect(prs.find((p) => p.number === 90)?.reasons).toEqual(['assigned'])
+  expect(prs.find((p) => p.number === 4)?.reasons).toEqual(['review'])
+})
+
+test('review queue: a fork, a deleted fork, a bot, a deleted author, no checks', () => {
+  const prs = parseReviewQueue(fixture('review-queue.json'))
+  const docs = prs.find((p) => p.number === 12)!
+  expect(docs).toMatchObject({ fork: true, headRepo: { owner: 'outsider', name: 'docs' }, draft: true, checks: null })
+  const web = prs.find((p) => p.number === 4)!
+  expect(web).toMatchObject({ fork: true, headRepo: null, author: { login: 'dependabot', bot: true }, checks: 'pending' })
+  expect(prs.find((p) => p.number === 90)!.author).toEqual({ login: 'ghost', bot: false })
+})
+
+test('review queue: an author outside the repo\'s owners, members and collaborators is an outsider, unknown counts as one', () => {
+  expect(REVIEW_QUEUE_QUERY).toContain('authorAssociation')
+  const raw = fixture('review-queue.json')
+  const outsider = (n: number): boolean | undefined => parseReviewQueue(raw).find((p) => p.number === n)?.outsider
+  expect([outsider(87), outsider(12), outsider(4), outsider(90)]).toEqual([false, true, true, true])
+  for (const node of [...raw.data.review.nodes, ...raw.data.assigned.nodes]) if (node.number === 87) node.authorAssociation = 'COLLABORATOR'
+  expect(outsider(87)).toBe(false)
+  for (const node of [...raw.data.review.nodes, ...raw.data.assigned.nodes]) if (node.number === 87) delete node.authorAssociation
+  expect(outsider(87)).toBe(true)
+})
+
+test('review queue: GitHub text is kept as is, never as markup', () => {
+  const docs = parseReviewQueue(fixture('review-queue.json')).find((p) => p.number === 12)!
+  expect(docs.title).toBe('<img src=x onerror=alert(1)> fix typo')
+})
+
+test('review queue: same owner and name in another case is the same repo, not a fork', () => {
+  const raw = fixture('review-queue.json')
+  raw.data.review.nodes[0].headRepository = { owner: { login: 'ACME' }, name: 'Passports' }
+  raw.data.assigned.nodes = []
+  expect(parseReviewQueue(raw).find((p) => p.number === 87)!.fork).toBe(false)
+})
+
+test('review queue: an issue or a hidden node in the search is skipped', () => {
+  const raw = fixture('review-queue.json')
+  raw.data.review.nodes.push({ __typename: 'Issue' }, null, {})
+  expect(parseReviewQueue(raw)).toHaveLength(4)
+})
+
+test('review queue: another shape is unreadable', () => {
+  expect(() => parseReviewQueue({ data: {} })).toThrow('Réponse GitHub illisible')
+  const raw = fixture('review-queue.json')
+  raw.data.review.nodes[0].number = '87'
+  expect(() => parseReviewQueue(raw)).toThrow('Réponse GitHub illisible')
 })

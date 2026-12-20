@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import { claudeThreadLabel, hunkRows, isViewerClaudeReply, lineLabel, withoutSignature } from '../../src/renderer/pr/conversationModel'
-import { isClaudeReply, type PrComment } from '../../src/shared/pr'
+import { claudeThreadLabel, hunkRows, lineLabel, withoutSignature } from '../../src/renderer/pr/conversationModel'
+import { isClaudeReply } from '../../src/shared/pr'
 
 test('the Claude button follows the session started for the thread', () => {
   expect(claudeThreadLabel(undefined)).toEqual({ label: 'Faire corriger par Claude', busy: false })
@@ -51,10 +51,3 @@ test('the signature counts only as the body\'s own last line', () => {
   expect(isClaudeReply('Fixed.\nnot — Claude via Canopy')).toBe(false)
 })
 
-test('only the viewer\'s own signed comments show as Claude\'s', () => {
-  const c = (login: string, body: string): PrComment => ({ id: 'x', databaseId: 1, author: { login, bot: false }, body, createdAt: '' })
-  expect(isViewerClaudeReply(c('basti', 'Fixed.\n\n— Claude via Canopy'), 'basti')).toBe(true)
-  // Anyone can type the signature: someone else's comment stays theirs.
-  expect(isViewerClaudeReply(c('mallory', 'Fixed.\n\n— Claude via Canopy'), 'basti')).toBe(false)
-  expect(isViewerClaudeReply(c('basti', 'Fixed. — Claude via Canopy'), 'basti')).toBe(false)
-})

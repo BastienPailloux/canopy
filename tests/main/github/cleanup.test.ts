@@ -47,6 +47,7 @@ let remoteTip: string | Error | null
 let finds: Map<string, PrSummary>
 
 const gateway = (): PrGateway => ({
+  prState: async () => 'open',
   find: async (_cwd, b) => (b === 'feat/x' ? latest ?? { number: 87, state: ghState, title: 't', url: 'u' } : finds.get(b) ?? null),
   remoteTip: async () => {
     if (remoteTip instanceof Error) throw remoteTip
@@ -56,6 +57,8 @@ const gateway = (): PrGateway => ({
   options: async () => ({ labels: [], assignable: [], suggested: [] }),
   failedLog: async () => '',
   branchStates: async () => states,
+  reviewQueue: async () => [],
+  prHead: async () => { throw new Error('x') },
   act: async (_cwd, _n, a) => {
     acts.push(a)
     if (remoteFails && a.type === 'deleteRemoteBranch') throw new Error('GitHub (gh) : Reference update failed (protected)')

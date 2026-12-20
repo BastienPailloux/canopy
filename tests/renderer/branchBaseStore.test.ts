@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { answerFor, ensureBranchBase, resetBranchBases, useBranchBases } from '../../src/renderer/code/branchBaseStore'
+import { answerFor, branchBaseOf, ensureBranchBase, resetBranchBases, useBranchBases } from '../../src/renderer/code/branchBaseStore'
 
 const branchBase = vi.fn()
 beforeEach(() => {
@@ -28,4 +28,14 @@ test('a new branch label asks again, and a failure is retried', async () => {
   expect(answerFor(useBranchBases.getState().answers, '/w', 'feat/a').base).toBe('feat/p')
   ensureBranchBase('/w', 'feat/b')
   expect(branchBase).toHaveBeenCalledTimes(3)
+})
+
+test('branchBaseOf waits for the answer, shares the call in flight, and gives null on failure', async () => {
+  branchBase.mockResolvedValueOnce({ base: 'feat/p' })
+  ensureBranchBase('/w', 'feat/a')
+  expect(await branchBaseOf('/w', 'feat/a')).toBe('feat/p')
+  expect(await branchBaseOf('/w', 'feat/a')).toBe('feat/p')
+  expect(branchBase).toHaveBeenCalledTimes(1)
+  branchBase.mockRejectedValueOnce(new Error('x'))
+  expect(await branchBaseOf('/w', 'feat/b')).toBeNull()
 })

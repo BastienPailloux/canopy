@@ -24,7 +24,7 @@ it('tells the main process what is active, only when it changes', () => {
 })
 
 const wt = (path: string): Worktree => ({ path, branch: path.slice(1), head: 'abc1234', isMain: path === '/a' }) as Worktree
-const deps = (over: Partial<ShortcutDeps> = {}): ShortcutDeps => ({ modalOpen: () => false, newTab: vi.fn(() => 'tab'), ...over })
+const deps = (over: Partial<ShortcutDeps> = {}): ShortcutDeps => ({ modalOpen: () => false, newTab: vi.fn(() => 'tab'), launchWorkflowAt: vi.fn(), ...over })
 const open = (): void => { useApp.setState({ repo: '/a', worktree: '/a', worktrees: [wt('/a'), wt('/b')] }) }
 
 it('nextWorktree walks the list in a loop', () => {
@@ -41,7 +41,7 @@ it('nextWorktree goes to the first from a worktree not in the list, and stays pu
 
 it('view shortcuts switch the screen', () => {
   open()
-  const views = { 'view-sessions': 'sessions', 'view-code': 'code', 'view-tickets': 'tickets', 'view-mockups': 'mockups', 'view-deps': 'deps' } as const
+  const views = { 'view-sessions': 'sessions', 'view-code': 'code', 'view-tickets': 'tickets', 'view-mockups': 'mockups', 'view-deps': 'deps', 'view-review': 'review' } as const
   for (const [id, view] of Object.entries(views)) {
     runShortcut(id as keyof typeof views, deps())
     expect(useApp.getState().view).toBe(view)
@@ -200,8 +200,8 @@ it('⇧⌘H closes the help it opened, and only that dialog', () => {
   expect(useApp.getState().dialog).toBe('new-ticket')
 })
 
-it('only Sessions and Code show the sidebar that holds the new worktree dialog', () => {
-  expect((['sessions', 'code', 'tickets', 'mockups', 'deps'] as const).filter((v) => showsSidebar(v, false))).toEqual(['sessions', 'code'])
+it('only Sessions, Code and À relire show the sidebar that holds the new worktree dialog', () => {
+  expect((['sessions', 'code', 'tickets', 'mockups', 'deps', 'review'] as const).filter((v) => showsSidebar(v, false))).toEqual(['sessions', 'code', 'review'])
 })
 
 it('Code in full screen hides the sidebar, Sessions keeps it', () => {
@@ -224,4 +224,21 @@ it('code-focus toggles Code in full screen, and shows Code from another screen',
   runShortcut('code-focus', deps())
   expect(useApp.getState().view).toBe('code')
   expect(useLayout.getState().focus).toBe(true)
+})
+
+it('⌥⌘1 to ⌥⌘9 launch the workflow of that rank in the active worktree, never behind a dialog', () => {
+  open()
+  const d = deps()
+  runShortcut('workflow-3', d)
+  expect(d.launchWorkflowAt).toHaveBeenCalledWith(3, '/a')
+  const blocked = deps({ modalOpen: () => true })
+  runShortcut('workflow-1', blocked)
+  expect(blocked.launchWorkflowAt).not.toHaveBeenCalled()
+})
+
+it('the workflow shortcuts need a worktree', () => {
+  useApp.setState({ repo: '/a', worktree: null })
+  const d = deps()
+  runShortcut('workflow-1', d)
+  expect(d.launchWorkflowAt).not.toHaveBeenCalled()
 })

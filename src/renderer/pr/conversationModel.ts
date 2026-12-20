@@ -1,4 +1,4 @@
-import { CLAUDE_SIGNATURE, isClaudeReply, type PrComment, type PrThread } from '../../shared/pr'
+import { CLAUDE_SIGNATURE, isClaudeReply, type PrThread } from '../../shared/pr'
 import type { TabState } from '../sessions/sessionStore'
 
 /** The thread's Claude button, from the state of the session it started (none: never asked). */
@@ -14,12 +14,6 @@ export function lineLabel(t: Pick<PrThread, 'line' | 'startLine'>): string {
   if (t.line === null) return ''
   return t.startLine !== null && t.startLine !== t.line ? `L${t.startLine}–${t.line}` : `L${t.line}`
 }
-
-/**
- * Shown as Claude's: anyone can type the signature, so only the viewer's own comments count. Claude replies
- * through `gh` under the viewer's account.
- */
-export const isViewerClaudeReply = (c: PrComment, viewerLogin: string): boolean => c.author.login === viewerLogin && isClaudeReply(c.body)
 
 /** A Claude reply without its signature line: the card says who wrote it. */
 export function withoutSignature(body: string): string {

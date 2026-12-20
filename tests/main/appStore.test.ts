@@ -235,6 +235,37 @@ it('revoking a repo forgets its approvals, and survives a restart', () => {
   expect(new AppStore(file).trustedRepos).toEqual(['/other'])
 })
 
+it('approves a launch config apart: it never makes the repo trusted for sessions', async () => {
+  const store = new AppStore(file)
+  store.approveLaunch('/repo', 'l1')
+  store.approveLaunch('/repo', 'l1')
+  expect(store.isLaunchApproved('/repo', 'l1')).toBe(true)
+  expect(store.isLaunchApproved('/repo', 'l2')).toBe(false)
+  expect(store.isConfigApproved('/repo', 'l1')).toBe(false)
+  expect(store.isRepoTrusted('/repo')).toBe(false)
+  expect(JSON.parse(readFileSync(file, 'utf8')).approvedLaunchConfigs).toEqual({ '/repo': ['l1'] })
+  expect(new AppStore(file).isLaunchApproved('/repo', 'l1')).toBe(true)
+  // A full approval does not count as a launch one here: the caller checks both.
+  store.approveConfig('/repo', 'h1')
+  expect(store.isLaunchApproved('/repo', 'h1')).toBe(false)
+  await writeFile(file, JSON.stringify({ approvedLaunchConfigs: { '/r/ok': ['l', 2, 'l'], '/r/bad': 'l' } }))
+  const read = new AppStore(file)
+  expect(read.isLaunchApproved('/r/ok', 'l')).toBe(true)
+  expect(read.trustedRepos).toEqual(['/r/ok'])
+})
+
+it('lists a repo with only a launch approval, and revoking it forgets both kinds', () => {
+  const store = new AppStore(file)
+  store.approveLaunch('/launch', 'l1')
+  store.approveConfig('/both', 'h1')
+  store.approveLaunch('/both', 'l2')
+  expect(store.trustedRepos).toEqual(['/both', '/launch'])
+  store.revokeRepo('/both')
+  store.revokeRepo('/launch')
+  expect(store.isLaunchApproved('/both', 'l2')).toBe(false)
+  expect(new AppStore(file).trustedRepos).toEqual([])
+})
+
 it('remembers repo bases, forgets one with null, ignores corrupt values', async () => {
   const a = new AppStore(file)
   a.setRepoBase('/r/one', 'origin/develop')
@@ -468,5 +499,108 @@ describe('AppStore worktree groups', () => {
     expect(store.worktreeGroups('groups')).toEqual({ groups: [] })
     expect(store.worktreeGroups('rel')).toEqual({ groups: [] })
     expect(store.worktreeGroups('/ws').groups).toHaveLength(1)
+  })
+})
+
+describe('AppStore workflows', () => {
+  const wf = (id: string, over: Record<string, unknown> = {}) => ({
+    id, name: `W ${id}`, prompt: 'Sur {branch}', target: 'current', mode: 'session', scope: { kind: 'all' }, ...over
+  })
+
+  it('seeds « Finaliser le ticket » when the file has no workflows', () => {
+    expect(new AppStore(file).workflows().map((w) => w.name)).toEqual(['Finaliser le ticket'])
+  })
+
+  it('does not seed again once the user deleted every workflow', () => {
+    const a = new AppStore(file)
+    for (const w of a.workflows()) a.deleteWorkflow(w.id)
+    expect(new AppStore(file).workflows()).toEqual([])
+  })
+
+  it('loads the valid workflows of a file holding a corrupt one', async () => {
+    await writeFile(file, JSON.stringify({ workflows: [wf('a'), { id: 'b', prompt: 3 }, wf('c', { prompt: '{nope}' }), wf('d')] }))
+    expect(new AppStore(file).workflows().map((w) => w.id)).toEqual(['a', 'd'])
+  })
+
+  it('adds, then updates in place, a saved workflow', () => {
+    const s = new AppStore(file)
+    s.saveWorkflow(wf('x'))
+    s.saveWorkflow(wf('x', { name: 'Renommé' }))
+    expect(new AppStore(file).workflows().map((w) => [w.id, w.name])).toEqual([['finalize-ticket', 'Finaliser le ticket'], ['x', 'Renommé']])
+  })
+
+  it('refuses an invalid workflow and keeps the list', () => {
+    const s = new AppStore(file)
+    expect(() => s.saveWorkflow(wf('x', { prompt: 'Sur {branche}' }))).toThrow('Variable inconnue : {branche}')
+    expect(s.workflows().map((w) => w.id)).toEqual(['finalize-ticket'])
+  })
+
+  it('refuses a new workflow past the cap', async () => {
+    await writeFile(file, JSON.stringify({ workflows: Array.from({ length: 100 }, (_, i) => wf(`w${i}`)) }))
+    const s = new AppStore(file)
+    expect(() => s.saveWorkflow(wf('extra'))).toThrow('100')
+    s.saveWorkflow(wf('w0', { name: 'Encore possible' }))
+    expect(s.workflows()[0].name).toBe('Encore possible')
+  })
+
+  it('reorders by a permutation of the ids', () => {
+    const s = new AppStore(file)
+    s.saveWorkflow(wf('x'))
+    s.reorderWorkflows(['x', 'finalize-ticket'])
+    expect(new AppStore(file).workflows().map((w) => w.id)).toEqual(['x', 'finalize-ticket'])
+  })
+
+  it.each([[['x']], [['x', 'x']], [['x', 'finalize-ticket', 'y']], [['x', 'y']]])('refuses the order %j', (ids) => {
+    const s = new AppStore(file)
+    s.saveWorkflow(wf('x'))
+    expect(() => s.reorderWorkflows(ids)).toThrow('Ordre des workflows invalide')
+    expect(s.workflows().map((w) => w.id)).toEqual(['finalize-ticket', 'x'])
+  })
+
+  it('ignores the deletion of an unknown id', () => {
+    const s = new AppStore(file)
+    s.deleteWorkflow('nope')
+    expect(s.workflows()).toHaveLength(1)
+  })
+
+  it('returns copies: the caller cannot change the store', () => {
+    const s = new AppStore(file)
+    s.workflows()[0].name = 'Changé'
+    expect(s.workflows()[0].name).toBe('Finaliser le ticket')
+  })
+})
+
+describe('reviewWorktrees', () => {
+  const mark = { root: '/r', owner: 'acme', name: 'web', number: 91, title: 'feat: dark mode', branch: 'pr/91-feat-dark-mode', fork: true }
+
+  it('remembers a review worktree across restarts, and forgets it with null', () => {
+    new AppStore(file).setReviewWorktree('/r/.worktrees/pr-91', mark)
+    expect(new AppStore(file).reviewWorktrees()).toEqual({ '/r/.worktrees/pr-91': mark })
+    new AppStore(file).setReviewWorktree('/r/.worktrees/pr-91', null)
+    expect(new AppStore(file).reviewWorktrees()).toEqual({})
+  })
+
+  it('drops malformed marks when reading the file, keeping the others', () => {
+    writeFileSync(file, JSON.stringify({ reviewWorktrees: {
+      rel: mark, '/a': { ...mark, number: 0 }, '/b': { ...mark, branch: undefined }, '/c': { ...mark, fork: 'yes' }, '/ok': mark
+    } }))
+    expect(new AppStore(file).reviewWorktrees()).toEqual({ '/ok': mark })
+  })
+
+  it('hands out a copy', () => {
+    const s = new AppStore(file)
+    s.setReviewWorktree('/w', mark)
+    delete s.reviewWorktrees()['/w']
+    expect(s.reviewWorktrees()['/w']).toEqual(mark)
+  })
+})
+
+describe('forgetPorts', () => {
+  it('frees the ports of a worktree, for good', () => {
+    const s = new AppStore(file)
+    s.setPorts('/w', { web: 4100 })
+    s.setPorts('/v', { web: 4101 })
+    s.forgetPorts('/w')
+    expect(new AppStore(file).ports).toEqual({ '/v': { web: 4101 } })
   })
 })

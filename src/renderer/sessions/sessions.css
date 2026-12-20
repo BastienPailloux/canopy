@@ -830,3 +830,29 @@
   background-color: var(--warn);
   color: var(--bg);
 }
+
+/* A message a workflow sent: its name, the prompt folded under it. */
+.msg-workflow summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.msg-workflow-prompt {
+  margin-top: 8px;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+}
+.workflow-menu {
+  position: relative;
+}
+.workflow-menu .menu {
+  top: auto;
+  bottom: 32px;
+  min-width: 240px;
+}
+.workflow-menu .menu button {
+  justify-content: space-between;
+}
+.workflow-menu .menu .menu-empty {
+  padding: 6px 10px;
+  color: var(--fg-2);
+}

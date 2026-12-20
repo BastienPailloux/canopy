@@ -66,6 +66,7 @@ export function menuTemplate(o: MenuOptions): Electron.MenuItemConstructorOption
       ]
     },
     { label: 'Aller', submenu: shortcuts('go') },
+    { label: 'Workflows', submenu: shortcuts('workflows') },
     {
       label: 'Fenêtre',
       submenu: [{ role: 'minimize', label: 'Réduire' }, { role: 'zoom', label: 'Agrandir' }]

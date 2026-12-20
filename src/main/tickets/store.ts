@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
-import { defaultPrefix, PREFIX_RE, sortTemplates, TEMPLATE_SLUG_RE, templateSlug } from '../../shared/tickets'
+import { defaultPrefix, PREFIX_RE, sortTemplates, TEMPLATE_SLUG_RE, templateSlug, wouldCycle } from '../../shared/tickets'
 import type { TemplateFields, TemplateList, Ticket, TicketFields, TicketListEntry, TicketTemplate } from '../../shared/tickets'
 import { git } from '../git/exec'
 import { ensureExcluded, mainWorktreeRoot } from '../git/worktrees'
@@ -210,6 +210,28 @@ export class TicketStore {
     }
   }
 
+  /**
+   * Blockers must be live, readable tickets other than `id`, and none may already wait, directly or not, for `id`.
+   * Returns them without duplicates. The graph is read from every live ticket, unreadable ones left out.
+   */
+  private async checkBlockedBy(root: string, id: string, blockedBy: string[]): Promise<string[]> {
+    const list = [...new Set(blockedBy)]
+    for (const b of list) checkId(b)
+    if (list.includes(id)) throw new Error('Un ticket ne peut pas se bloquer lui-même')
+    const graph: { id: string; blockedBy?: string[] }[] = []
+    const unreadable = new Set<string>()
+    for (const e of await this.list(root)) {
+      if (e.kind === 'ticket') graph.push(e.ticket)
+      else unreadable.add(basename(e.file, '.md'))
+    }
+    for (const b of list) {
+      if (unreadable.has(b)) throw new Error(`Bloquant illisible : ${b}`)
+      if (!graph.some((t) => t.id === b)) throw new Error(`Bloquant introuvable : ${b}`)
+      if (wouldCycle(id, b, graph)) throw new Error(`Ce blocage créerait une boucle : ${b}`)
+    }
+    return list
+  }
+
   /** Non-archived tickets whose parent is `id`, sorted by id. */
   async children(repo: string, id: string): Promise<Ticket[]> {
     checkId(id)
@@ -218,37 +240,55 @@ export class TicketStore {
     return out.sort((x, y) => x.id.localeCompare(y.id, 'en', { numeric: true }))
   }
 
+  /** Changes of blockers go one at a time per repo: two of them could otherwise close a loop together. */
+  private relations<T>(repo: string, needed: boolean, fn: () => Promise<T>): Promise<T> {
+    return needed ? this.withRoot(repo, '#relations', () => fn()) : fn()
+  }
+
+  /**
+   * Runs `fn` while no blocker can change in the repo, for a decision that reads them (the launch check). `fn` must not
+   * change blockers itself: it would wait for its own lock.
+   */
+  holdingRelations<T>(repo: string, fn: () => Promise<T>): Promise<T> {
+    return this.relations(repo, true, fn)
+  }
+
   create(repo: string, f: TicketFields): Promise<Ticket> {
-    return this.withRoot(repo, '#config', async (root) => {
+    return this.relations(repo, !!f.blockedBy?.length, () => this.withRoot(repo, '#config', async (root) => {
       await this.prepare(root)
       if (f.parent) await this.checkParent(root, undefined, f.parent)
       const c = await this.resolveConfig(root)
       const now = new Date().toISOString()
       const ticket: Ticket = { ...f, id: `${c.prefix}-${c.next}`, created: now, updated: now, archived: false }
+      if (f.blockedBy?.length) ticket.blockedBy = await this.checkBlockedBy(root, ticket.id, f.blockedBy)
+      else delete ticket.blockedBy
       await writeNew(join(this.dir(root), `${ticket.id}.md`), serializeTicket(ticket))
       await this.writeConfig(root, { prefix: c.prefix, next: c.next + 1 })
       return ticket
-    })
+    }))
   }
 
+  /** `blockedBy: []` removes the blockers. */
   async patch(repo: string, id: string, changes: Partial<TicketFields>): Promise<Ticket> {
     checkId(id)
-    return this.withRoot(repo, id, async (root) => {
+    return this.relations(repo, changes.blockedBy !== undefined, () => this.withRoot(repo, id, async (root) => {
       await this.prepare(root)
       const file = join(this.dir(root), `${id}.md`)
       const text = await readFile(file, 'utf8').catch(() => null)
       if (text === null) throw notFound(id)
       const current = parseTicket(text, id)
       if (changes.parent) await this.checkParent(root, id, changes.parent)
+      const blockedBy = changes.blockedBy?.length ? await this.checkBlockedBy(root, id, changes.blockedBy) : changes.blockedBy
       const next: Ticket = { ...current, updated: new Date().toISOString() }
-      for (const [k, v] of Object.entries(changes)) {
+      for (const [k, v] of Object.entries({ ...changes, ...(blockedBy !== undefined ? { blockedBy } : {}) })) {
         const rec = next as unknown as Record<string, unknown>
-        if (v !== undefined) rec[k] = v
+        if (k === 'blockedBy' && Array.isArray(v) && v.length === 0) delete rec[k]
+        else if (v !== undefined) rec[k] = v
         else if (k === 'branch' || k === 'worktree' || k === 'base' || k === 'parent') delete rec[k]
       }
       await writeAtomic(file, serializeTicket(next, unknownFields(text)))
       return next
-    })
+    }))
   }
 
   async duplicate(repo: string, id: string): Promise<Ticket> {

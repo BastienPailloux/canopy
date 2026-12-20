@@ -245,5 +245,56 @@
   },
   "branchStates": {
     "feat/other": "open"
-  }
+  },
+  "reviewQueue": [
+    {
+      "owner": "acme",
+      "name": "passports",
+      "number": 87,
+      "title": "feat(products): look up passports by GTIN",
+      "url": "https://github.com/acme/passports/pull/87",
+      "author": {
+        "login": "basti",
+        "bot": false
+      },
+      "head": "feat/gtin-lookup",
+      "headRepo": {
+        "owner": "acme",
+        "name": "passports"
+      },
+      "fork": false,
+      "draft": false,
+      "updatedAt": "2026-11-08T09:12:00Z",
+      "checks": "failure",
+      "reasons": [
+        "review",
+        "assigned"
+      ],
+      "outsider": false
+    },
+    {
+      "owner": "acme",
+      "name": "docs",
+      "number": 12,
+      "title": "<b>docs</b>: fix typo",
+      "url": "https://github.com/acme/docs/pull/12",
+      "author": {
+        "login": "outsider",
+        "bot": false
+      },
+      "head": "patch-1",
+      "headRepo": {
+        "owner": "outsider",
+        "name": "docs"
+      },
+      "fork": true,
+      "draft": true,
+      "updatedAt": "2026-11-07T16:00:00Z",
+      "checks": null,
+      "reasons": [
+        "review"
+      ],
+      "outsider": true
+    }
+  ]
 }

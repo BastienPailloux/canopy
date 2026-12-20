@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import type { PrDetail, PrOptions, PrState } from '../../shared/pr'
+import { isCopilot, type PrDetail, type PrOptions, type PrReviewState, type PrState, type PrThread } from '../../shared/pr'
+import type { ReviewQueuePr } from '../../shared/reviewQueue'
 import type { BranchPrState } from '../git/pr'
 import { ghGateway, type PrGateway } from './gateway'
 
@@ -12,6 +13,12 @@ interface Fixture {
   failedLog?: string
   /** A merge queue takes the PR: `merge` goes through and leaves it open. */
   mergeQueue?: boolean
+  /** The PRs waiting for the viewer; a review sent on `detail` drops its `review` reason. */
+  reviewQueue?: ReviewQueuePr[]
+  /** `reviewQueue` rejects as gh does when logged out. */
+  reviewQueueUnavailable?: boolean
+  /** Copilot's review: submitted `afterMs` after it is requested, with its threads, read by the next `view`. */
+  copilotReview?: { afterMs: number; state: PrReviewState; body: string; threads?: PrThread[] }
 }
 
 export interface FakeGatewayOptions {
@@ -30,12 +37,28 @@ const BRANCH_STATE: Record<PrState, BranchPrState> = { open: 'open', draft: 'ope
 export function fakeGateway(o: FakeGatewayOptions): PrGateway {
   const fixture = JSON.parse(readFileSync(o.file, 'utf8')) as Fixture
   const pr = fixture.detail
+  let queue = fixture.reviewQueue ?? []
+  /** States of the queue's other PRs of the fixture repo, set by `close` and `merge` on their number. */
+  const others = new Map<number, PrState>()
+  const isFixtureRepo = (r: { owner: string; name: string }): boolean => r.owner === pr.repo.owner && r.name === pr.repo.name
+  const stateOf = (n: number): PrState => (n === pr.number ? pr.state : others.get(n) ?? 'open')
+  const ended = (s: PrState): boolean => s === 'merged' || s === 'closed'
   const guard = (): void => {
     if (o.failFile && existsSync(o.failFile)) throw new Error('GitHub (gh) : hors ligne')
   }
   const at = (): string => new Date().toISOString()
   let seq = 0
   const me = (): { login: string; bot: boolean } => ({ login: pr.viewerLogin, bot: false })
+  /** When Copilot's review was requested; cleared once it is delivered. */
+  let copilotAsked: number | null = null
+  const deliverCopilot = (): void => {
+    const r = fixture.copilotReview
+    if (!r || copilotAsked === null || Date.now() < copilotAsked + r.afterMs) return
+    copilotAsked = null
+    pr.timeline.push({ kind: 'review', at: at(), author: { login: 'Copilot', bot: true }, state: r.state, body: r.body })
+    for (const thread of r.threads ?? []) pr.timeline.push({ kind: 'thread', at: at(), thread: clone(thread) })
+    for (const rv of pr.reviewers) if (isCopilot(rv.login)) rv.status = r.state === 'APPROVED' ? 'approved' : r.state === 'CHANGES_REQUESTED' ? 'changes' : 'commented'
+  }
 
   return {
     async find(_cwd, branch) {
@@ -44,6 +67,7 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
     },
     async view() {
       guard()
+      deliverCopilot()
       return clone(pr)
     },
     async options() {
@@ -69,9 +93,33 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
       if (!states.has(pr.head)) states.set(pr.head, BRANCH_STATE[pr.state])
       return states
     },
+    async prHead(_cwd, number) {
+      guard()
+      const repo = { owner: pr.repo.owner, name: pr.repo.name }
+      if (number === pr.number) return { number, title: pr.title, head: pr.head, base: pr.base, fork: false, repo }
+      // The queue's other PRs of the same repo, so that « Tester » can open them; they merge into the PR's base.
+      const queued = queue.find((q) => q.number === number && q.owner === repo.owner && q.name === repo.name)
+      if (!queued) throw new Error('GitHub (gh) : no pull requests found')
+      return { number, title: queued.title, head: queued.head, base: pr.base, fork: queued.fork, repo }
+    },
+    async reviewQueue() {
+      guard()
+      if (fixture.reviewQueueUnavailable) throw new Error('GitHub (gh) : To get started with GitHub CLI, please run:  gh auth login')
+      // GitHub's search lists open PRs only.
+      return clone(queue.filter((q) => !(isFixtureRepo(q) && ended(stateOf(q.number)))))
+    },
+    async prState(_cwd, repo, number) {
+      guard()
+      return isFixtureRepo(repo) ? stateOf(number) : 'open'
+    },
     async act(_cwd, number, a) {
       guard()
       if (o.logFile) appendFileSync(o.logFile, JSON.stringify({ number, action: a }) + '\n')
+      // Another queued PR: only its state is held.
+      if (number !== pr.number && (a.type === 'close' || a.type === 'merge')) {
+        others.set(number, a.type === 'close' ? 'closed' : 'merged')
+        return { ok: true }
+      }
       switch (a.type) {
         case 'comment':
           pr.timeline.push({ kind: 'comment', at: at(), comment: { id: `IC_new${++seq}`, databaseId: 9000 + seq, author: me(), body: a.body, createdAt: at() } })
@@ -91,6 +139,10 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
         case 'review':
           pr.timeline.push({ kind: 'review', at: at(), author: me(), state: a.event === 'APPROVE' ? 'APPROVED' : 'CHANGES_REQUESTED', body: a.body })
           pr.reviewDecision = a.event === 'APPROVE' ? 'APPROVED' : 'CHANGES_REQUESTED'
+          // GitHub drops the request once the review is in
+          queue = queue
+            .map((q) => (q.owner === pr.repo.owner && q.name === pr.repo.name && q.number === pr.number ? { ...q, reasons: q.reasons.filter((r) => r !== 'review') } : q))
+            .filter((q) => q.reasons.length > 0)
           break
         case 'editBody':
           pr.body = a.body
@@ -107,6 +159,9 @@ export function fakeGateway(o: FakeGatewayOptions): PrGateway {
         case 'reviewers':
           pr.reviewers = pr.reviewers.filter((r) => !a.remove.includes(r.login))
           for (const login of a.add) if (!pr.reviewers.some((r) => r.login === login)) pr.reviewers.push({ login, kind: login.includes('/') ? 'team' : 'user', status: 'pending' })
+          // A new request, even after an earlier review, is pending again until Copilot answers.
+          for (const r of pr.reviewers) if (isCopilot(r.login) && a.add.some(isCopilot)) r.status = 'pending'
+          if (a.add.some(isCopilot)) copilotAsked = Date.now()
           break
         case 'assignees':
           pr.assignees = [...pr.assignees.filter((l) => !a.remove.includes(l)), ...a.add.filter((l) => !pr.assignees.includes(l))]

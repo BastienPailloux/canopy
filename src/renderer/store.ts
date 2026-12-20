@@ -2,11 +2,12 @@ import { create } from 'zustand'
 import type { OrphanedWorktree } from '../shared/api'
 import type { TicketKey } from '../shared/tickets'
 import type { Workspace, WorkspaceEntry, Worktree } from '../shared/types'
+import type { SettingsPageId } from './shell/settings/pages'
 import { defaultEntry, mergeScan, repoWorktrees, worktreeLabel } from './shell/workspaceList'
 
 export { worktreeLabel }
 
-export type View = 'sessions' | 'code' | 'pr' | 'tickets' | 'mockups' | 'deps'
+export type View = 'sessions' | 'code' | 'pr' | 'tickets' | 'mockups' | 'deps' | 'review'
 
 /** A dialog a shortcut can open from any screen. */
 export type AppDialog = 'new-worktree' | 'new-ticket' | 'shortcuts'
@@ -28,6 +29,9 @@ interface AppState {
   orphans: OrphanedWorktree[]
   view: View
   dialog: AppDialog | null
+  /** The settings dialog, open on this page; null: closed. A row of « À relire » opens it on « Tester la PR ». */
+  settings: SettingsPageId | null
+  openSettings: (page: SettingsPageId | null) => void
   /** The ticket the quick dialog just made, while its notice shows; another repo has other tickets and drops it. */
   createdTicket: string | null
   /** Ticket open in the editor of the Tickets view; null: the list. */
@@ -101,6 +105,8 @@ export const useApp = create<AppState>((set) => ({
   orphans: [],
   view: 'sessions',
   dialog: null,
+  settings: null,
+  openSettings: (settings) => set({ settings }),
   createdTicket: null,
   openTicket: null,
   selectedTicket: null,

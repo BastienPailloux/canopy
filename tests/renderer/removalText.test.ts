@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { removalWarnings } from '../../src/renderer/shell/removalText'
 
-const NONE = { dirty: 0, unpushed: 0, sessions: 0, terminals: 0 }
+const NONE = { dirty: 0, unpushed: 0, ignored: [] as string[], sessions: 0, terminals: 0 }
 
 test('nothing at stake says nothing', () => {
   expect(removalWarnings(NONE, 'feat/a')).toEqual([])
@@ -35,4 +35,17 @@ test('on a detached HEAD, commits on no branch are lost, with a way out', () => 
   expect(text).toBe("2 commits ne sont sur aucune branche et seront perdus. Crée d'abord une branche pour les garder.")
   expect(removalWarnings({ ...NONE, unpushed: 1 }, null)[0]).toContain("1 commit n'est sur aucune branche")
   expect(removalWarnings(NONE, null)).toEqual([])
+})
+
+test('files git ignores are deleted with the worktree: named, at most three', () => {
+  expect(removalWarnings({ ...NONE, ignored: ['.env.local'] }, 'feat/a')).toEqual(['1 fichier ignoré par git sera perdu : .env.local.'])
+  expect(removalWarnings({ ...NONE, ignored: ['.env.local', 'data.db'] }, 'feat/a')).toEqual(['2 fichiers ignorés par git seront perdus : .env.local, data.db.'])
+  expect(removalWarnings({ ...NONE, ignored: ['a', 'b', 'c', 'd'] }, 'feat/a')).toEqual(['4 fichiers ignorés par git seront perdus : a, b, c…'])
+})
+
+test('a branch deleted with the worktree takes its unpushed commits along', () => {
+  expect(removalWarnings({ ...NONE, unpushed: 2 }, 'pr/91-x', undefined, { deletesBranch: true }))
+    .toEqual(['2 commits non poussés seront perdus avec la branche pr/91-x, supprimée avec le worktree.'])
+  expect(removalWarnings({ ...NONE, unpushed: 1 }, 'pr/91-x', undefined, { deletesBranch: true }))
+    .toEqual(['1 commit non poussé sera perdu avec la branche pr/91-x, supprimée avec le worktree.'])
 })

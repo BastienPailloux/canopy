@@ -49,3 +49,7 @@ describe('pinnedLabel', () => {
       .toBe('2 images jointes · spec.pdf, plan.pdf')
   })
 })
+
+it('pinnedLabel names the workflow rather than its long prompt', () => {
+  expect(pinnedLabel({ kind: 'user', text: 'Finalise le ticket…', images: [], workflow: 'Finaliser le ticket' })).toBe('Workflow : Finaliser le ticket')
+})

@@ -18,8 +18,12 @@ export function pinnedUserIndex(items: TranscriptItem[], rows: RowSpan[], scroll
   return undefined
 }
 
+/** The label of a message a workflow sent, in the bubble and the pinned copy. */
+export const workflowLabel = (name: string): string => `Workflow : ${name}`
+
 /** What the pinned copy shows: the text sent, else what was attached, so it never shows blank. */
 export function pinnedLabel(item: Extract<TranscriptItem, { kind: 'user' }>): string {
+  if (item.workflow) return workflowLabel(item.workflow)
   if (item.text.trim()) return item.text
   const n = item.images.length
   const images = n === 0 ? [] : [n === 1 ? 'Image jointe' : `${n} images jointes`]

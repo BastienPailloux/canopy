@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { ghGateway, isGhUnavailable } from '../../../src/main/github/gateway'
-import { PR_QUERY } from '../../../src/main/github/query'
+import { PR_QUERY, REVIEW_QUEUE_QUERY, REVIEW_SEARCHES } from '../../../src/main/github/query'
 import type { GhRunner } from '../../../src/main/git/pr'
 
 const FIXTURES = join(__dirname, '../../fixtures/gh')
@@ -149,4 +150,56 @@ test('remoteTip rejects an empty branch or an answer without a sha', async () =>
   await expect(ghGateway(runner([REPO]).run).remoteTip('/wt', '')).rejects.toThrow()
   const { run } = runner([REPO, [['api'], JSON.stringify([{ ref: 'refs/heads/feat/xy' }])]])
   await expect(ghGateway(run).remoteTip('/wt', 'feat/x')).rejects.toThrow()
+})
+
+test('reviewQueue runs both searches in one graphql call, outside any repo', async () => {
+  const { run, calls } = runner([[['api', 'graphql'], fixture('review-queue.json')]])
+  const prs = await ghGateway(run).reviewQueue()
+  expect(prs.map((p) => p.number)).toEqual([90, 87, 12, 4])
+  expect(calls).toEqual([{
+    args: ['api', 'graphql', '-f', `review=${REVIEW_SEARCHES.review}`, '-f', `assigned=${REVIEW_SEARCHES.assigned}`, '-f', `query=${REVIEW_QUEUE_QUERY}`],
+    cwd: homedir(), input: undefined,
+  }])
+})
+
+test('reviewQueue logged out rejects with an error isGhUnavailable knows', async () => {
+  const { run } = runner([[['api', 'graphql'], ghFailure('To get started with GitHub CLI, please run:  gh auth login')]])
+  const e = await ghGateway(run).reviewQueue().catch((x: unknown) => x)
+  expect(isGhUnavailable(e)).toBe(true)
+})
+
+test('prHead reads what a worktree of the PR needs, fork included', async () => {
+  const answer = { number: 12, title: 'Fix', headRefName: 'main', baseRefName: 'develop', isCrossRepository: true, url: 'https://github.com/acme/web/pull/12' }
+  const { run, calls } = runner([[['pr', 'view'], JSON.stringify(answer)]])
+  expect(await ghGateway(run).prHead('/repo', 12)).toEqual({ number: 12, title: 'Fix', head: 'main', base: 'develop', fork: true, repo: { owner: 'acme', name: 'web' } })
+  expect(calls).toEqual([{ args: ['pr', 'view', '12', '--json', 'number,title,headRefName,baseRefName,isCrossRepository,url'], cwd: '/repo', input: undefined }])
+})
+
+test('prHead rejects an answer it cannot read, or for another PR', async () => {
+  const one = (o: object) => runner([[['pr', 'view'], JSON.stringify({ number: 12, title: 'Fix', headRefName: 'b', baseRefName: 'main', isCrossRepository: false, url: 'https://github.com/acme/web/pull/12', ...o })]]).run
+  await expect(ghGateway(one({ number: 13 })).prHead('/repo', 12)).rejects.toThrow()
+  await expect(ghGateway(one({ headRefName: 5 })).prHead('/repo', 12)).rejects.toThrow()
+  await expect(ghGateway(one({ isCrossRepository: 'no' })).prHead('/repo', 12)).rejects.toThrow()
+  await expect(ghGateway(one({ url: 'https://github.com/acme/web/pull/13' })).prHead('/repo', 12)).rejects.toThrow()
+  await expect(ghGateway(one({ url: 'https://evil.com/acme/web/pull/12' })).prHead('/repo', 12)).rejects.toThrow()
+})
+
+test('prState asks the PR of the named repo, draft included', async () => {
+  const one = (o: object) => runner([[['pr', 'view'], JSON.stringify({ number: 12, state: 'OPEN', isDraft: false, ...o })]])
+  const { run, calls } = one({ state: 'MERGED' })
+  expect(await ghGateway(run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).toBe('merged')
+  expect(calls).toEqual([{ args: ['pr', 'view', '12', '--repo', 'acme/web', '--json', 'number,state,isDraft'], cwd: '/repo', input: undefined }])
+  expect(await ghGateway(one({ state: 'CLOSED' }).run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).toBe('closed')
+  expect(await ghGateway(one({}).run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).toBe('open')
+  expect(await ghGateway(one({ isDraft: true }).run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).toBe('draft')
+})
+
+test('prState refuses a repo name gh could take for a flag, and an answer it cannot read', async () => {
+  const { run, calls } = runner([[['pr', 'view'], JSON.stringify({ number: 12, state: 'WEIRD', isDraft: false })]])
+  await expect(ghGateway(run).prState('/repo', { owner: '-R', name: 'web' }, 12)).rejects.toThrow()
+  await expect(ghGateway(run).prState('/repo', { owner: 'acme', name: 'a/b' }, 12)).rejects.toThrow()
+  expect(calls).toEqual([])
+  await expect(ghGateway(run).prState('/repo', { owner: 'acme', name: 'web' }, 12)).rejects.toThrow()
+  const other = runner([[['pr', 'view'], JSON.stringify({ number: 13, state: 'OPEN', isDraft: false })]]).run
+  await expect(ghGateway(other).prState('/repo', { owner: 'acme', name: 'web' }, 12)).rejects.toThrow()
 })

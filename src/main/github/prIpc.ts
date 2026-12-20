@@ -3,8 +3,10 @@ import { MAX_PR_BODY, type AutoMergeEntry, type CleanupRequest, type MergeMethod
 import type { AppStore } from '../appStore'
 import { clearSharedReads } from '../git/sharedReads'
 import type { AutoMergeWatch } from './autoMergeWatch'
-import type { CwdLock } from './mergedWatch'
+import type { ReviewQueueService } from './reviewQueue'
+import { runExclusive, type CwdLock } from './mergedWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './cleanup'
+import { checkoutPr } from './prCheckout'
 import { isGhUnavailable, type PrGateway } from './gateway'
 
 const bad = (): Error => new Error('Action invalide')
@@ -166,6 +168,7 @@ export interface PrIpcDeps {
   tabMergeOf: (cwd: string) => number | undefined
   /** Shared with the merged-PR watch: one cleanup per worktree at a time. */
   lock: CwdLock
+  reviewQueue: Pick<ReviewQueueService, 'refresh'>
 }
 
 const STATE_CHANGING = new Set<PrAction['type']>(['merge', 'close', 'reopen'])
@@ -181,6 +184,8 @@ export function registerPrIpc(d: PrIpcDeps): void {
       throw e
     })
   })
+  // Never rejects: gh logged out or offline comes back in the queue's `error`.
+  d.handle('pr:reviewQueue', () => d.reviewQueue.refresh())
   d.handle('pr:view', (cwd, number) => {
     assertCwd(cwd)
     assertNumber(number)
@@ -215,20 +220,20 @@ export function registerPrIpc(d: PrIpcDeps): void {
     // Turned off, the auto-merge no longer belongs to the tab: a merge on GitHub is then the watch's.
     if (a.type === 'autoMerge' && !a.enable && d.tabMergeOf(cwd) === number) d.onTabMerge(cwd, null)
     if (STATE_CHANGING.has(a.type)) await d.onPrStateChanged(cwd)
+    // A review sent may end the request: the queue learns it now, not in 5 minutes.
+    if (a.type === 'review') void d.reviewQueue.refresh()
     return result
   })
   d.handle('pr:cleanup', async (cwd, raw) => {
     assertCwd(cwd)
     const req = parseCleanupRequest(raw)
-    const outcome = await d.lock.tryRun(cwd, async () => {
+    return runExclusive(d.lock, cwd, async () => {
       try {
         return await cleanupAfterMerge(cwd, req, { gateway: d.gateway, store: d.store, trusted: await d.trusted(cwd) })
       } finally {
         clearSharedReads()
       }
     })
-    if (outcome === null) throw new Error('Un nettoyage de ce worktree est déjà en cours')
-    return outcome
   })
   d.handle('pr:deleteLocalBranch', async (repo, branch) => {
     assertCwd(repo)
@@ -236,6 +241,16 @@ export function registerPrIpc(d: PrIpcDeps): void {
     try {
       // GitHub, not the renderer, says whether it is merged and at which head
       return await deleteLocalAfterMerge(d.gateway, repo, branch)
+    } finally {
+      clearSharedReads()
+    }
+  })
+  d.handle('pr:openWorktree', async (repo, number) => {
+    assertCwd(repo)
+    assertNumber(number)
+    try {
+      // GitHub, not the renderer, says which branches the PR has and whether it comes from a fork.
+      return await checkoutPr({ prHead: (cwd, n) => d.gateway.prHead(cwd, n), store: d.store, trusted: d.trusted }, repo, number)
     } finally {
       clearSharedReads()
     }

@@ -101,6 +101,11 @@ describe('mergeDisk', () => {
     const out = mergeDisk(base, disk, new Set(['description'] as const))
     expect(out).toEqual({ ...disk, description: 'mine' })
   })
+  it('blockers being saved keep the editor value', () => {
+    const disk = { ...base, updated: '2', blockedBy: ['A-2'] }
+    expect(mergeDisk({ ...base, blockedBy: ['A-3'] }, disk, new Set(['blockedBy'] as const)).blockedBy).toEqual(['A-3'])
+    expect(mergeDisk({ ...base, blockedBy: ['A-3'] }, disk, new Set()).blockedBy).toEqual(['A-2'])
+  })
 })
 
 describe('createVersionFilter', () => {

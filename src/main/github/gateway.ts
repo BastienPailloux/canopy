@@ -1,6 +1,9 @@
 import { isCopilot, type PrAction, type PrActResult, type MergeMethod, type PrOptions, type PrState, type PrSummary, type PrDetail } from '../../shared/pr'
 import { branchPrStates, runGh, type BranchPrState, type GhRunner } from '../git/pr'
-import { PR_QUERY, isObj, parsePrDetail, unreadable, viewerOf } from './query'
+import { homedir } from 'node:os'
+import type { ReviewQueuePr } from '../../shared/reviewQueue'
+import type { PrHead } from '../git/prWorktree'
+import { PR_QUERY, REVIEW_QUEUE_QUERY, REVIEW_SEARCHES, isObj, parsePrDetail, parseReviewQueue, unreadable, viewerOf } from './query'
 
 /** Everything the PR tab asks GitHub. `ghGateway` in the app, a fake one in the e2e. */
 export interface PrGateway {
@@ -17,9 +20,16 @@ export interface PrGateway {
   remoteTip(cwd: string, branch: string): Promise<string>
   /** The state of every branch's latest PR in the repo of `repo`; null when gh cannot tell. */
   branchStates(repo: string): Promise<Map<string, BranchPrState> | null>
+  /** Open PRs, any repo, where the viewer is a requested reviewer or an assignee. */
+  reviewQueue(): Promise<ReviewQueuePr[]>
+  /** What a worktree of PR `number` of the repo at `cwd` needs: its branches, title and whether it comes from a fork. */
+  prHead(cwd: string, number: number): Promise<PrHead>
+  /** Where PR `number` of the GitHub repo `repo` is now: asked of that repo, whatever the remotes of `cwd`. */
+  prState(cwd: string, repo: { owner: string; name: string }, number: number): Promise<PrState>
 }
 
 const FAILED_LOG_LINES = 20
+const PR_URL = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/pull\/(\d+)$/
 
 const OPTIONS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -51,6 +61,8 @@ const MUTATIONS = {
 const COPILOT_REVIEWER = 'copilot-pull-request-reviewer[bot]'
 const METHOD_FLAGS: Record<MergeMethod, string> = { squash: '--squash', merge: '--merge', rebase: '--rebase' }
 
+/** An owner or repo name as GitHub allows them. */
+const GITHUB_NAME = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/
 const SUMMARY_STATES: Record<string, PrState> = { OPEN: 'open', MERGED: 'merged', CLOSED: 'closed' }
 
 /** gh's own words (stderr) when it ran, else the spawn error. */
@@ -254,6 +266,24 @@ export function ghGateway(run: GhRunner = runGh): PrGateway {
       return { number: p.number, state: state === 'open' && p.isDraft ? 'draft' : state, title: p.title, url: p.url }
     },
 
+    async prHead(cwd, number) {
+      const p = json(await gh(['pr', 'view', String(number), '--json', 'number,title,headRefName,baseRefName,isCrossRepository,url'], cwd))
+      // The base repo, as gh resolved it: the fetch must go to the remote pointing there.
+      const url = isObj(p) && typeof p.url === 'string' ? PR_URL.exec(p.url) : null
+      if (!isObj(p) || !url || p.number !== number || Number(url[3]) !== number || typeof p.title !== 'string' ||
+        typeof p.headRefName !== 'string' || typeof p.baseRefName !== 'string' || typeof p.isCrossRepository !== 'boolean') throw unreadable()
+      return { number, title: p.title, head: p.headRefName, base: p.baseRefName, fork: p.isCrossRepository, repo: { owner: url[1], name: url[2] } }
+    },
+
+    async prState(cwd, repo, number) {
+      // From GitHub's answers, but passed to gh: never a flag, never a path.
+      if (!GITHUB_NAME.test(repo.owner) || !GITHUB_NAME.test(repo.name)) throw new Error('Dépôt GitHub invalide')
+      const p = json(await gh(['pr', 'view', String(number), '--repo', `${repo.owner}/${repo.name}`, '--json', 'number,state,isDraft'], cwd))
+      const state = isObj(p) ? SUMMARY_STATES[String(p.state)] : undefined
+      if (!isObj(p) || p.number !== number || !state) throw unreadable()
+      return state === 'open' && p.isDraft === true ? 'draft' : state
+    },
+
     async view(cwd, number) {
       const raw = await graphql(cwd, PR_QUERY, { number })
       return parsePrDetail(raw, viewerOf(raw))
@@ -300,6 +330,12 @@ export function ghGateway(run: GhRunner = runGh): PrGateway {
 
     branchStates(repo) {
       return branchPrStates(repo, run)
+    },
+
+    async reviewQueue() {
+      // Not tied to a repo: from home, gh asks its default host, not the one a repo's remote names.
+      const out = await gh(['api', 'graphql', '-f', `review=${REVIEW_SEARCHES.review}`, '-f', `assigned=${REVIEW_SEARCHES.assigned}`, '-f', `query=${REVIEW_QUEUE_QUERY}`], homedir())
+      return parseReviewQueue(json(out))
     },
   }
 }

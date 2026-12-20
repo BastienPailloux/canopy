@@ -26,7 +26,14 @@ export interface LinearIssue {
   /** Display only. */
   project: string | null
   updatedAt: string
+  /** Issues this one blocks, read with `get_issue` only (never in list rows). Read-only in Canopy. */
+  blocks?: LinearRelation[]
+  /** Issues blocking this one, read with `get_issue` only. */
+  blockedBy?: LinearRelation[]
 }
+
+/** The other end of a Linear blocking relation; `title` null when Linear's answer did not carry it. */
+export interface LinearRelation { id: string; title: string | null }
 
 /** Where a launched Linear issue lives; kept in Canopy's own state, never in Linear. */
 export interface LinearLink { branch: string; worktree: string; base: string }

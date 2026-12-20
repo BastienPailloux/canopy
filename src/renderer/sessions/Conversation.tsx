@@ -4,7 +4,7 @@ import { type ConversationMatch, findMatches, locate, matchRanges } from './conv
 import { ConversationSearchBar } from './ConversationSearchBar'
 import { Markdown } from './Markdown'
 import { PermissionCard } from './PermissionCard'
-import { pinnedLabel, pinnedUserIndex } from './pinnedPrompt'
+import { pinnedLabel, pinnedUserIndex, workflowLabel } from './pinnedPrompt'
 import { QuestionCard, questionsOf } from './QuestionCard'
 import { interrupt, type SessionTab, useSessions } from './sessionStore'
 import { followAfterScroll, followAfterWheel, stillFollowing } from './follow'
@@ -90,7 +90,14 @@ const Item = memo(function Item(props: { item: TranscriptItem; cwd: string; onIn
               ))}
             </div>
           )}
-          {item.text}
+          {item.workflow
+            ? (
+              <details className="msg-workflow" data-testid="workflow-message">
+                <summary>{workflowLabel(item.workflow)}</summary>
+                <div className="msg-workflow-prompt">{item.text}</div>
+              </details>
+            )
+            : item.text}
         </div>
       )
     case 'assistant':

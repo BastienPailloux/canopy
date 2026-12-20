@@ -5,15 +5,16 @@ import type { AppStore } from '../appStore'
 import { git } from '../git/exec'
 import { mainWorktreeRoot } from '../git/worktrees'
 import { clearSharedReads } from '../git/sharedReads'
-import { MAX_DESCRIPTION, MAX_LABEL, MAX_LABELS, MAX_SUBTASKS, MAX_TITLE, PRIORITIES, STATUSES, TICKET_ID_RE } from '../../shared/tickets'
+import { MAX_BLOCKED_BY, MAX_DESCRIPTION, MAX_LABEL, MAX_LABELS, MAX_SUBTASKS, MAX_TITLE, PRIORITIES, STATUSES, TICKET_ID_RE } from '../../shared/tickets'
 import type { LaunchRequest, LaunchTarget, TicketFields, TicketPriority, TicketStatus } from '../../shared/tickets'
 import { assertTemplateSlug, parseTemplateFields } from './templates'
 import { branchBaseAt } from './branchBase'
-import { launchCandidates, launchTicket, type LaunchDeps } from './launch'
+import { blockedTickets, blockersInfo } from './blockers'
+import { launchCandidates, launchTicket, type TicketLaunchDeps } from './launch'
 import type { TicketStore } from './store'
 import { watchTickets } from './watch'
 
-const FIELD_KEYS: (keyof TicketFields)[] = ['title', 'description', 'status', 'priority', 'labels', 'subtasks', 'branch', 'worktree', 'base', 'parent']
+const FIELD_KEYS: (keyof TicketFields)[] = ['title', 'description', 'status', 'priority', 'labels', 'subtasks', 'branch', 'worktree', 'base', 'parent', 'blockedBy']
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const bad = (what: string): Error => new Error(`${what} invalide`)
@@ -31,7 +32,7 @@ function assertId(id: unknown): asserts id is string {
 export function parseFields(raw: unknown): Partial<TicketFields> {
   if (!isObject(raw)) throw bad('Ticket')
   for (const k of Object.keys(raw)) if (!(FIELD_KEYS as string[]).includes(k)) throw bad(`Champ ${k}`)
-  const { title, description, status, priority, labels, subtasks, branch, worktree, base, parent } = raw
+  const { title, description, status, priority, labels, subtasks, branch, worktree, base, parent, blockedBy } = raw
   if (title !== undefined && (typeof title !== 'string' || title.trim() === '' || title.length > MAX_TITLE)) throw bad('Titre')
   if (description !== undefined && (typeof description !== 'string' || description.length > MAX_DESCRIPTION)) throw bad('Description')
   if (status !== undefined && !STATUSES.includes(status as TicketStatus)) throw bad('Statut')
@@ -47,10 +48,13 @@ export function parseFields(raw: unknown): Partial<TicketFields> {
   if (worktree !== undefined && (typeof worktree !== 'string' || !isAbsolute(worktree))) throw bad('Worktree')
   if (base !== undefined && (typeof base !== 'string' || base === '' || base.startsWith('-'))) throw bad('Base')
   if (parent !== undefined && parent !== null && (typeof parent !== 'string' || !TICKET_ID_RE.test(parent))) throw bad('Parent')
+  if (blockedBy !== undefined) {
+    if (!Array.isArray(blockedBy) || blockedBy.length > MAX_BLOCKED_BY || blockedBy.some((b) => typeof b !== 'string' || !TICKET_ID_RE.test(b))) throw bad('Bloquants')
+  }
   const out: Record<string, unknown> = {}
   for (const k of FIELD_KEYS) if (raw[k] !== undefined) out[k] = k === 'subtasks'
     ? (raw[k] as { title: string; done: boolean }[]).map((s) => ({ title: s.title, done: s.done }))
-    : raw[k]
+    : k === 'blockedBy' ? [...(raw[k] as string[])] : raw[k]
   // null from the renderer means "remove the parent": a key present with value undefined.
   if (parent === null) out.parent = undefined
   return out as Partial<TicketFields>
@@ -76,14 +80,15 @@ export function parseLaunchTarget(target: unknown): LaunchTarget {
   throw bad('Cible')
 }
 
-function parseLaunch(raw: unknown): LaunchRequest {
+export function parseLaunch(raw: unknown): LaunchRequest {
   if (!isObject(raw)) throw bad('Lancement')
-  const { id, branch, target, setInProgress } = raw
+  const { id, branch, target, setInProgress, force } = raw
   assertId(id)
   if (!isRefArg(branch)) throw bad('Branche')
   if (typeof setInProgress !== 'boolean') throw bad('Statut')
+  if (force !== undefined && typeof force !== 'boolean') throw bad('Forçage')
   const t = parseLaunchTarget(target)
-  return { id, branch, target: t, setInProgress }
+  return { id, branch, target: t, setInProgress, ...(force !== undefined ? { force } : {}) }
 }
 
 /** Names of the local branches of the repo. */
@@ -93,10 +98,10 @@ export async function localBranches(repo: string): Promise<string[]> {
 }
 
 /** What a launch reads from the live sessions and the repo trust. */
-export type LaunchLive = Omit<LaunchDeps, 'tickets' | 'store'>
+export type LaunchLive = Omit<TicketLaunchDeps, 'tickets' | 'store'>
 
 export function registerTicketIpc(tickets: TicketStore, store: AppStore, live: LaunchLive): void {
-  const launchDeps: LaunchDeps = { tickets, store, ...live }
+  const launchDeps: TicketLaunchDeps = { tickets, store, ...live }
   const handle = (name: string, fn: (...args: unknown[]) => unknown): void => {
     ipcMain.handle(`tickets:${name}`, (_e, ...args: unknown[]) => fn(...args))
   }
@@ -122,6 +127,8 @@ export function registerTicketIpc(tickets: TicketStore, store: AppStore, live: L
   handle('deleteTemplate', (repo, slug) => { assertPath(repo); assertTemplateSlug(slug); return tickets.deleteTemplate(repo, slug) })
   handle('setDefaultTemplate', (repo, slug) => { assertPath(repo); assertTemplateSlug(slug); return tickets.setDefaultTemplate(repo, slug) })
   handle('launchCandidates', (repo) => { assertPath(repo); return launchCandidates(launchDeps, repo) })
+  handle('blockers', (repo, id) => { assertPath(repo); assertId(id); return blockersInfo(launchDeps, repo, id) })
+  handle('blocked', (repo) => { assertPath(repo); return blockedTickets(launchDeps, repo) })
   handle('launch', async (repo, req) => {
     assertPath(repo)
     const parsed = parseLaunch(req)

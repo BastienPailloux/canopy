@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { LinearConnection } from '../../src/shared/linear'
-import { LinearSettingsView } from '../../src/renderer/shell/Settings'
+import { LinearSettingsView } from '../../src/renderer/shell/settings/LinearPage'
 
 const html = (connection: LinearConnection): string => renderToStaticMarkup(<LinearSettingsView connection={connection} />)
 

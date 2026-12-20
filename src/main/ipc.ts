@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron'
 import { parseGroups } from '../shared/worktreeGroups'
+import { MAX_WORKFLOWS } from '../shared/workflows'
 import { startDictation } from './dictation'
 import { applyShortcutContext, parseShortcutContext } from './shortcutMenu'
 import { access } from 'node:fs/promises'
@@ -20,19 +21,23 @@ import { openExternalUrl } from './externalLinks'
 import { isAncestor, resolveCompareRef } from './git/refs'
 import { cachedBaseRef, cachedWorktrees, clearSharedReads, Coalescer, setBaseOverride, TtlCache } from './git/sharedReads'
 import { worktreeStats } from './git/diff'
-import { OrphanTracker, removeAndStop, type LiveProcesses } from './worktreeLife'
-import { createWorktree, ignoredWork, mainWorktreeRoot, removalRisks, removeWorktree } from './git/worktrees'
+import { forgetWorktree, OrphanTracker, removeAndStop, type LiveProcesses } from './worktreeLife'
+import { createWorktree, ignoredWork, listWorktrees, mainWorktreeRoot, removalRisks, removeWorktree } from './git/worktrees'
 import { currentBranch, dirtyCount, hasSetAsideChanges, switchableBranches, switchBranch } from './git/switchBranch'
 import { parseUnsaved, type UnsavedCounts } from './quit'
 import { parseStash, takeStash } from './update/stash'
 import type { Updater } from './update/updater'
 import type { PrGateway } from './github/gateway'
 import { registerPrIpc } from './github/prIpc'
+import { localRepos, type LocalRepo } from './github/remotes'
+import { createReviewQueue, type ReviewQueueService } from './github/reviewQueue'
+import { deletePullRef, deleteReviewBranch, finishedReviews, removeReviewWorktree, risksBase } from './github/reviewCleanup'
+import { listDepsRepos } from './deps/depsIpc'
 import { createAutoMergeWatch } from './github/autoMergeWatch'
 import { cleanupAfterMerge, deleteLocalAfterMerge } from './github/cleanup'
-import { createCwdLock, createMergedWatch } from './github/mergedWatch'
+import { createCwdLock, createMergedWatch, runExclusive } from './github/mergedWatch'
 import { folderNeedsAttention, PrCache, type AttentionDeps } from './status'
-import { approveConfig, isConfigTrusted, repoTrust, requireTrustedRoot } from './repoTrust'
+import { approveConfig, approveLaunch, isConfigTrusted, launchTrust, repoTrust, requireTrustedRoot } from './repoTrust'
 import { findRepos, parseRepoBase, resolveOpenedFolder, scanWorkspace } from './workspace'
 import type { SessionManager } from './sessions/SessionManager'
 import { notesToShow } from './update/whatsNew'
@@ -44,6 +49,7 @@ import { assertContent, assertId, assertMode, parseDecision, parseStartOptions }
 
 /** The repo picker asks about each recent folder on every session change: a walk of the disk cannot follow that pace. */
 const FOLDER_REPOS_TTL_MS = 5 * 60_000
+const OPEN_REPOS_TTL_MS = 30 * 60_000
 
 const ACCOUNT_TTL_MS = 5 * 60_000
 
@@ -156,7 +162,7 @@ export function registerIpc(
   takeOpenFolder: () => string | null, runAccount: AccountRunner, tickets: TicketStore, mockups: MockupStore,
   prGateway: PrGateway,
   onRecentRepo: () => void = () => undefined
-): void {
+): { reviewQueue: ReviewQueueService } {
   registerSessionIpc(store, sessions)
   registerTerminalIpc(store, terminals, broadcast)
   ipcMain.handle('app:takeOpenFolder', () => {
@@ -186,10 +192,29 @@ export function registerIpc(
   })
   autoMerges.start()
   const cleanupLock = createCwdLock()
+  // Opened folders are walked again only when the list changes, or past the TTL: not on every 5-minute refresh.
+  const openRepos = new TtlCache<LocalRepo[]>(OPEN_REPOS_TTL_MS)
+  // The PRs waiting for me, any repo; matched to the open ones by their GitHub remotes.
+  const reviewQueue = createReviewQueue({
+    fetch: () => prGateway.reviewQueue(),
+    localRepos: () => openRepos.get(JSON.stringify(store.recentRepos), async () =>
+      localRepos((await listDepsRepos(store.recentRepos)).flatMap((e) => e.repos ?? []))),
+    broadcast, focused: () => BrowserWindow.getFocusedWindow() !== null, now: () => new Date(),
+    setInterval: (fn, ms) => setInterval(fn, ms),
+    done: (prs) => finishedReviews({
+      marks: store.reviewWorktrees(), queue: prs,
+      prState: (m) => prGateway.prState(m.root, m, m.number),
+      // Not the cached list: a worktree just removed must not come back.
+      listed: async (root) => (await listWorktrees(root)).map((w) => w.path),
+      forget: (p) => store.setReviewWorktree(p, null)
+    })
+  })
+  reviewQueue.start()
   registerPrIpc({
     handle: (name, fn) => { ipcMain.handle(name, (_e, ...args: unknown[]) => fn(...args)) },
     gateway: prGateway, currentBranch, onPrStateChanged: async (cwd) => { prs.expire(await mainWorktreeRoot(cwd).catch(() => cwd)) },
-    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges, onTabMerge: (cwd, n) => store.setTabMerge(cwd, n), tabMergeOf: (cwd) => store.tabMerge(cwd), lock: cleanupLock
+    store, trusted: (cwd) => isConfigTrusted(store, cwd), autoMerges, onTabMerge: (cwd, n) => store.setTabMerge(cwd, n), tabMergeOf: (cwd) => store.tabMerge(cwd), lock: cleanupLock,
+    reviewQueue
   })
   const orphans = new OrphanTracker()
   const live: LiveProcesses = {
@@ -201,10 +226,10 @@ export function registerIpc(
   /** Removes a worktree, ends what ran there and forgets what the store kept for it. */
   const removeAndForget = async (repo: string, path: string, force: boolean): Promise<void> => {
     await removeAndStop(repo, path, force, live, removeWorktree)
-    store.forgetBranchHistory(path)
-    store.setAutoMerge(path, null)
-    store.setTabMerge(path, null)
+    const reviewed = forgetWorktree(store, path)
     clearSharedReads()
+    // Removed by the merged-PR watch or the sidebar: its « Relectures terminées » row must go too.
+    if (reviewed) void reviewQueue.refresh()
   }
   // PRs merged on GitHub outside the tab close their worktree, without a dialog.
   const mergedWatch = createMergedWatch({
@@ -330,6 +355,27 @@ export function registerIpc(
     store.setWorktreeGroups(folder, parseGroups(groups))
   })
 
+  ipcMain.handle('workflows:list', () => store.workflows())
+
+  ipcMain.handle('workflows:save', (_e, workflow: unknown) => {
+    store.saveWorkflow(workflow)
+    return store.workflows()
+  })
+
+  ipcMain.handle('workflows:delete', (_e, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('Identifiant de workflow invalide')
+    store.deleteWorkflow(id)
+    return store.workflows()
+  })
+
+  ipcMain.handle('workflows:reorder', (_e, ids: unknown) => {
+    if (!Array.isArray(ids) || ids.length > MAX_WORKFLOWS || !ids.every((id): id is string => typeof id === 'string')) {
+      throw new Error('Ordre des workflows invalide')
+    }
+    store.reorderWorkflows(ids)
+    return store.workflows()
+  })
+
   ipcMain.handle('repo:setBase', async (_e, repo: unknown, branch: unknown) => {
     assertPath(repo)
     const picked = parseRepoBase(branch)
@@ -356,13 +402,25 @@ export function registerIpc(
     return approveConfig(store, cwd, configHash)
   })
 
+  ipcMain.handle('repo:launchTrust', (_e, cwd: unknown) => {
+    assertPath(cwd)
+    return launchTrust(store, cwd)
+  })
+
+  ipcMain.handle('repo:trustLaunch', (_e, cwd: unknown, configHash: unknown) => {
+    assertPath(cwd)
+    assertId(configHash)
+    return approveLaunch(store, cwd, configHash)
+  })
+
   ipcMain.handle('shell:openExternal', (_e, url: unknown) => openExternalUrl(url, (u) => shell.openExternal(u)))
 
   registerCodeIpc(broadcast, lsp, (cwd) => compareBaseAt(store, cwd, cachedBaseRef))
   registerTicketIpc(tickets, store, {
     activity: (cwd) => sessions.activity(cwd),
     sessions: (cwd) => live.sessions(cwd),
-    trusted: (cwd) => isConfigTrusted(store, cwd)
+    trusted: (cwd) => isConfigTrusted(store, cwd),
+    prs: prGateway
   })
   registerMockupIpc(mockups)
   registerMockupViewIpc(new MockupViewManager({
@@ -423,14 +481,27 @@ export function registerIpc(
   ipcMain.handle('worktree:risks', async (_e, repo: unknown, path: unknown) => {
     assertPath(repo)
     assertPath(path)
-    const risks = await removalRisks(path, (await cachedBaseRef(repo)).ref)
-    return { ...risks, sessions: live.sessions(path), terminals: live.terminals(path) }
+    const mark = Object.hasOwn(store.reviewWorktrees(), path) ? store.reviewWorktrees()[path] : undefined
+    const risks = await removalRisks(path, await risksBase(repo, mark, (await cachedBaseRef(repo)).ref))
+    // Deleted even without --force, and no status shows them.
+    const ignored = await ignoredWork(path)
+    return { ...risks, ignored, sessions: live.sessions(path), terminals: live.terminals(path) }
   })
 
   ipcMain.handle('worktree:remove', async (_e, repo: unknown, path: unknown, force: unknown) => {
     assertPath(repo)
     assertPath(path)
-    await removeAndForget(repo, path, force === true)
+    // Not while the merged-PR watch, the tab or a review cleanup is at it: one of the two would fail halfway.
+    await runExclusive(cleanupLock, path, () => removeAndForget(repo, path, force === true))
+  })
+
+  ipcMain.handle('pr:removeReviewWorktree', async (_e, path: unknown, force: unknown) => {
+    assertPath(path)
+    await removeReviewWorktree({
+      marks: () => store.reviewWorktrees(), remove: removeAndForget, lock: cleanupLock,
+      deleteBranch: (root, branch) => deleteReviewBranch(root, branch).finally(clearSharedReads),
+      deletePullRef
+    }, path, force === true)
   })
 
   ipcMain.handle('worktree:switchInfo', async (_e, path: unknown) => {
@@ -451,4 +522,5 @@ export function registerIpc(
       clearSharedReads()
     }
   })
+  return { reviewQueue }
 }

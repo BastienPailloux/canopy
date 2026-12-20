@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { PRIORITIES, PRIORITY_LABEL, STATUS_LABEL, parseTicketKey, type Ticket, type TicketStatus } from '../../shared/tickets'
 import type { BaseRef, Worktree } from '../../shared/types'
 import { useApp } from '../store'
+import { blockersStamp } from './blockersModel'
 import { LaunchPanel } from './LaunchPanel'
 import { linearActive, refreshLinear, useLinear } from './linearStore'
 import { SORT_KEYS, SORT_LABEL, defaultDir, filterRows, groupRows, mergeRows, shortDate, sortRows, syncLabel, type Filters, type Row as ListRow, type Sort, type SortKey } from './listModel'
@@ -37,6 +38,26 @@ export function useRepoRefs(repo: string, stamp: unknown): RepoRefs {
   }, [repo, stamp])
   return state.repo === repo ? state.refs : NO_REFS
 }
+
+/**
+ * Ids of the local tickets with an active blocker, read again whenever the tickets change. A failed read flags none:
+ * the launch panel and main still check before a launch.
+ */
+export function useBlockedTickets(repo: string, stamp: unknown): Set<string> {
+  const [state, setState] = useState<{ repo: string; ids: Set<string> }>({ repo: '', ids: new Set() })
+  useEffect(() => {
+    if (!repo) return
+    let live = true
+    window.canopy.blockedTickets(repo).then(
+      (ids) => { if (live) setState({ repo, ids: new Set(ids) }) },
+      () => { if (live) setState({ repo, ids: new Set() }) }
+    )
+    return () => { live = false }
+  }, [repo, stamp])
+  return state.repo === repo ? state.ids : EMPTY
+}
+
+const EMPTY = new Set<string>()
 
 /** The worktree of the ticket's branch, if that branch is still a local one and its worktree still listed. */
 export function linkedWorktree(t: Pick<Ticket, 'branch' | 'worktree'>, refs: RepoRefs): Worktree | null {
@@ -104,6 +125,7 @@ function Row(props: {
           <span className="ticket-title" title={row.title}>{row.title}</span>
           {row.parent && <span className="ticket-parent mono" title={`Sous-ticket de ${row.parent}`}>↳ {row.parent}</span>}
         </span>
+        {row.blocked && <span className="blocked-mark" title="Un ticket bloquant n’a pas encore de PR">bloqué</span>}
         {row.statusName && <span className="status-name">{row.statusName}</span>}
         {row.labels.map((l) => <span key={l} className="chip">{l}</span>)}
         {row.pending && <span className="pending-mark" title="Modifications pas encore envoyées à Linear">non envoyé</span>}
@@ -193,13 +215,14 @@ export function TicketsScreen(): React.JSX.Element {
   /** The ticket whose launch button must take the focus, numbered so a second click asks again. */
   const [focusReq, setFocusReq] = useState<{ id: string; seq: number } | null>(null)
   const refs = useRepoRefs(repo ?? '', entries)
+  const blocked = useBlockedTickets(repo ?? '', useMemo(() => blockersStamp(entries), [entries]))
 
   const tickets = useMemo(() => entries.flatMap((e) => (e.kind === 'ticket' ? [e.ticket] : [])), [entries])
   const unreadable = entries.flatMap((e) => (e.kind === 'unreadable' ? [e] : []))
   const pendingIds = useMemo(() => new Set(pending.map((p) => p.id)), [pending])
   // Without a connection the screen is the local one: no Linear row, whatever a stale cache holds.
   const kept = useMemo(() => new Set(list.kept ?? []), [list.kept])
-  const all = useMemo(() => mergeRows(entries, linear ? list.issues : [], pendingIds, kept), [entries, linear, list.issues, pendingIds, kept])
+  const all = useMemo(() => mergeRows(entries, linear ? list.issues : [], pendingIds, kept, blocked), [entries, linear, list.issues, pendingIds, kept, blocked])
   const groups = useMemo(
     () => groupRows(sortRows(filterRows(all, linear ? filters : { ...filters, source: 'all', priority: 'all' }), sort)),
     [all, linear, filters, sort])

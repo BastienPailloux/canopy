@@ -3,7 +3,9 @@ import { dirname, isAbsolute } from 'node:path'
 import type { CanopyConfig } from '../shared/api'
 import type { LinearLink } from '../shared/linear'
 import type { AutoMergeEntry } from '../shared/pr'
+import type { ReviewMark } from '../shared/reviewQueue'
 import { EMPTY_GROUPS, readGroups, type WorktreeGroups } from '../shared/worktreeGroups'
+import { DEFAULT_WORKFLOWS, MAX_WORKFLOWS, parseWorkflow, readWorkflows, type Workflow } from '../shared/workflows'
 import { validateConfig } from './terminal/config'
 
 const MAX_RECENT = 10
@@ -31,6 +33,11 @@ interface State {
   recentRepos: string[]
   /** Hashes of the project configs sessions may load, by main worktree root. */
   approvedConfigs: Record<string, string[]>
+  /**
+   * Hashes of `.canopy/config.json` alone the terminal may run, by main worktree root. Kept apart from `approvedConfigs`:
+   * approving a PR's commands to test it must not let sessions load the hooks and MCP servers it brings.
+   */
+  approvedLaunchConfigs: Record<string, string[]>
   ports: Record<string, Record<string, number>>
   /** Base branch picked for a repo, by main worktree root. */
   repoBases: Record<string, string>
@@ -44,12 +51,16 @@ interface State {
   autoMerges: Record<string, AutoMergeEntry>
   /** The PR last merged (or put on auto-merge) from the tab, by worktree: the merged-PR watch leaves it to the tab. */
   tabMerges: Record<string, number>
+  /** Worktrees « Tester » created for a PR under review, by path: offered for cleanup once the review is over. */
+  reviewWorktrees: Record<string, ReviewMark>
   /** « Tester la PR » config set in the settings, by main worktree root. Replaces `.canopy/config.json`. */
   launchConfigs: Record<string, CanopyConfig>
   /** Worktree last selected in each recent folder. */
   lastEntries: Record<string, string>
   /** User-made sidebar groups of worktrees, by folder. Folders without groups have no key. */
   worktreeGroups: Record<string, WorktreeGroups>
+  /** Workflows of the settings, in the user's order. Typed by the user: launching one needs no approval. */
+  workflows: Workflow[]
   prefs: Record<string, unknown>
   /** PATH of the last login shell env that resolved, to start with while the next one resolves. */
   loginPath?: string
@@ -62,16 +73,24 @@ interface State {
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
+const copyWorkflow = (w: Workflow): Workflow =>
+  ({ ...w, scope: w.scope.kind === 'all' ? { kind: 'all' } : { kind: 'repos', roots: [...w.scope.roots] } })
+
 /** Validates each field on its own: a bad field resets to its default, the rest is kept. */
 function sanitize(raw: unknown): State {
-  const state: State = { recentRepos: [], approvedConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, tabMerges: {}, launchConfigs: {}, lastEntries: {}, worktreeGroups: {}, prefs: {} }
+  const state: State = { recentRepos: [], approvedConfigs: {}, approvedLaunchConfigs: {}, ports: {}, repoBases: {}, branchBases: {}, linearLinks: {}, branchHistory: {}, autoMerges: {}, tabMerges: {}, reviewWorktrees: {}, launchConfigs: {}, lastEntries: {}, worktreeGroups: {}, workflows: [], prefs: {} }
+  // A file without the key (first launch) gets the defaults; an empty list is the user's choice and stays empty.
+  // Not written now: the next save does. Until then each launch seeds the same, its id being fixed.
+  state.workflows = isRecord(raw) && Array.isArray(raw.workflows) ? readWorkflows(raw.workflows) : DEFAULT_WORKFLOWS.map(copyWorkflow)
   if (!isRecord(raw)) return state
   if (Array.isArray(raw.recentRepos)) {
     state.recentRepos = [...new Set(raw.recentRepos.filter((r): r is string => typeof r === 'string'))].slice(0, MAX_RECENT)
   }
-  if (isRecord(raw.approvedConfigs)) {
-    for (const [root, hashes] of Object.entries(raw.approvedConfigs)) {
-      if (Array.isArray(hashes)) state.approvedConfigs[root] = [...new Set(hashes.filter((h): h is string => typeof h === 'string'))]
+  for (const key of ['approvedConfigs', 'approvedLaunchConfigs'] as const) {
+    const approved = raw[key]
+    if (!isRecord(approved)) continue
+    for (const [root, hashes] of Object.entries(approved)) {
+      if (Array.isArray(hashes)) state[key][root] = [...new Set(hashes.filter((h): h is string => typeof h === 'string'))]
     }
   }
   if (isRecord(raw.ports)) {
@@ -122,6 +141,15 @@ function sanitize(raw: unknown): State {
   if (isRecord(raw.tabMerges)) {
     for (const [wt, n] of Object.entries(raw.tabMerges)) {
       if (isAbsolute(wt) && typeof n === 'number' && Number.isSafeInteger(n) && n > 0) state.tabMerges[wt] = n
+    }
+  }
+  if (isRecord(raw.reviewWorktrees)) {
+    for (const [wt, m] of Object.entries(raw.reviewWorktrees)) {
+      if (isAbsolute(wt) && isRecord(m) && typeof m.root === 'string' && isAbsolute(m.root) && typeof m.owner === 'string' && m.owner !== '' &&
+        typeof m.name === 'string' && m.name !== '' && typeof m.number === 'number' && Number.isSafeInteger(m.number) && m.number > 0 &&
+        typeof m.title === 'string' && typeof m.branch === 'string' && m.branch !== '' && typeof m.fork === 'boolean') {
+        state.reviewWorktrees[wt] = { root: m.root, owner: m.owner, name: m.name, number: m.number, title: m.title, branch: m.branch, fork: m.fork }
+      }
     }
   }
   if (isRecord(raw.launchConfigs)) {
@@ -192,18 +220,39 @@ export class AppStore {
     this.save()
   }
 
-  /** Repos with at least one approved config. */
+  /** Only this list: a full approval also covers the terminal, but the caller checks it with its own hash. */
+  isLaunchApproved(root: string, hash: string): boolean {
+    return this.state.approvedLaunchConfigs[root]?.includes(hash) ?? false
+  }
+
+  approveLaunch(root: string, hash: string): void {
+    if (this.isLaunchApproved(root, hash)) return
+    this.state.approvedLaunchConfigs[root] = [...(this.state.approvedLaunchConfigs[root] ?? []), hash]
+    this.save()
+  }
+
+  /** Repos with at least one approved config, for sessions or the terminal. */
   get trustedRepos(): string[] {
-    return Object.keys(this.state.approvedConfigs).filter((root) => this.isRepoTrusted(root))
+    const { approvedConfigs, approvedLaunchConfigs } = this.state
+    const roots = new Set([...Object.keys(approvedConfigs), ...Object.keys(approvedLaunchConfigs)])
+    return [...roots].filter((root) => (approvedConfigs[root] ?? []).length > 0 || (approvedLaunchConfigs[root] ?? []).length > 0)
   }
 
   revokeRepo(root: string): void {
     delete this.state.approvedConfigs[root]
+    delete this.state.approvedLaunchConfigs[root]
     this.save()
   }
 
   setPorts(worktree: string, ports: Record<string, number>): void {
     this.state.ports[worktree] = ports
+    this.save()
+  }
+
+  /** Frees the ports kept for a worktree: once it is gone, another may take them. */
+  forgetPorts(worktree: string): void {
+    if (!Object.hasOwn(this.state.ports, worktree)) return
+    delete this.state.ports[worktree]
     this.save()
   }
 
@@ -298,6 +347,21 @@ export class AppStore {
     this.save()
   }
 
+  reviewWorktrees(): Record<string, ReviewMark> {
+    return Object.fromEntries(Object.entries(this.state.reviewWorktrees).map(([p, m]) => [p, { ...m }]))
+  }
+
+  /** Marks `worktree` as opened for the review of a PR, or forgets the mark with null. */
+  setReviewWorktree(worktree: string, mark: ReviewMark | null): void {
+    if (mark === null) {
+      if (!Object.hasOwn(this.state.reviewWorktrees, worktree)) return
+      delete this.state.reviewWorktrees[worktree]
+    } else {
+      this.state.reviewWorktrees[worktree] = { ...mark }
+    }
+    this.save()
+  }
+
   /** Forgets the bases and Linear links of branches that no longer exist. */
   pruneBranchBases(root: string, existing: string[]): void {
     let changed = false
@@ -354,6 +418,37 @@ export class AppStore {
     const kept = Object.entries(this.state.worktreeGroups).filter(([f]) => f !== folder && this.state.recentRepos.includes(f))
     this.state.worktreeGroups = Object.fromEntries(kept)
     if (groups.groups.length > 0) this.state.worktreeGroups[folder] = groups
+    this.save()
+  }
+
+  workflows(): Workflow[] {
+    return this.state.workflows.map(copyWorkflow)
+  }
+
+  /** Validates `raw` (throws a readable message), then replaces the workflow with its id or adds it last. */
+  saveWorkflow(raw: unknown): void {
+    const w = parseWorkflow(raw)
+    const i = this.state.workflows.findIndex((x) => x.id === w.id)
+    if (i >= 0) this.state.workflows[i] = w
+    else if (this.state.workflows.length >= MAX_WORKFLOWS) throw new Error(`Pas plus de ${MAX_WORKFLOWS} workflows.`)
+    else this.state.workflows.push(w)
+    this.save()
+  }
+
+  deleteWorkflow(id: string): void {
+    const kept = this.state.workflows.filter((w) => w.id !== id)
+    if (kept.length === this.state.workflows.length) return
+    this.state.workflows = kept
+    this.save()
+  }
+
+  /** `ids` must list every workflow once: an order built on a stale list is refused rather than lose one. */
+  reorderWorkflows(ids: string[]): void {
+    const byId = new Map(this.state.workflows.map((w) => [w.id, w]))
+    if (ids.length !== byId.size || new Set(ids).size !== ids.length || !ids.every((id) => byId.has(id))) {
+      throw new Error('Ordre des workflows invalide')
+    }
+    this.state.workflows = ids.map((id) => byId.get(id) as Workflow)
     this.save()
   }
 

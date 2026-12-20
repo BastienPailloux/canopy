@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
-  MAX_DESCRIPTION, MAX_LABEL, MAX_LABELS, MAX_SUBTASKS, MAX_TITLE, PRIORITIES, PRIORITY_LABEL, STATUS_LABEL, STATUSES,
+  MAX_BLOCKED_BY, MAX_DESCRIPTION, MAX_LABEL, MAX_LABELS, MAX_SUBTASKS, MAX_TITLE, PRIORITIES, PRIORITY_LABEL, STATUS_LABEL, STATUSES,
   type Subtask, type Ticket, type TicketFields, type TicketPatch, type TicketPriority, type TicketStatus, type TicketTemplate,
-  ticketKey,
+  blocksOf, ticketKey,
 } from '../../shared/tickets'
+import { blockerCandidates, candidateLabel, resolveBlocker } from './blockersModel'
 import { basename, useApp } from '../store'
 import { applyFormat, type Format } from './descriptionTools'
 import { closeSaver, createSaver, createVersionFilter, draftToCreate, mergeDisk, notifySavers, trackSaver, type Saver } from './editorSave'
@@ -294,6 +295,8 @@ function Editor(props: { repo: string; id: string; onCreated: (id: string) => vo
 
           {id && <SubTickets parent={id} entries={entries} />}
 
+          {id && <Blockers self={id} value={ticket.blockedBy ?? []} entries={entries} onChange={(blockedBy) => update({ blockedBy })} />}
+
           {id && <LinkedMockups repo={repo} ticket={id} />}
         </div>
       </div>
@@ -369,6 +372,71 @@ function SubTickets(props: { parent: string; entries: Entries }): React.JSX.Elem
           <span className="mono">{c.id}</span> <span className="sub-issue-title">{c.title}</span> <span className="status-name">{STATUS_LABEL[c.status]}</span>
         </button>
       ))}
+    </section>
+  )
+}
+
+/** A ticket of the list as a link: id, title, status; its bare id when the list does not have it. */
+function TicketLink(props: { id: string; ticket: Ticket | undefined }): React.JSX.Element {
+  const t = props.ticket
+  return (
+    <button className="sub-issue" onClick={() => useApp.getState().setOpenTicket(ticketKey('local', props.id))}>
+      <span className="mono">{props.id}</span> <span className="sub-issue-title">{t?.title ?? '(introuvable)'}</span>
+      {t && <span className="status-name">{STATUS_LABEL[t.status]}</span>}
+    </button>
+  )
+}
+
+/**
+ * « Bloqué par »: the tickets `self` waits for, added by searching the list, removed one by one. « Bloque »: those
+ * waiting for it, read from the others (never stored). Candidates that would close a loop are not offered.
+ */
+function Blockers(props: { self: string; value: string[]; entries: Entries; onChange: (blockedBy: string[]) => void }): React.JSX.Element {
+  const listId = useId()
+  const [query, setQuery] = useState('')
+  // The list may still hold the version before the last change: what the editor shows wins.
+  const valueKey = props.value.join(',')
+  const all = useMemo(() => liveTickets(props.entries).map((t) => (t.id === props.self ? { ...t, blockedBy: props.value } : t)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the list's content, not its identity
+    [props.entries, props.self, valueKey])
+  // A walk of the graph per candidate: not redone on every keystroke of the editor.
+  const candidates = useMemo(() => blockerCandidates(props.self, all, ''), [props.self, all])
+  const blocks = useMemo(() => blocksOf(props.self, all), [props.self, all])
+  const full = props.value.length >= MAX_BLOCKED_BY
+  const add = (text: string): void => {
+    const id = resolveBlocker(text, candidates)
+    if (!id) return
+    props.onChange([...props.value, id])
+    setQuery('')
+  }
+  return (
+    <section className="subtasks relations" aria-label="Relations">
+      <div className="subtasks-head"><h3>Bloqué par</h3></div>
+      {props.value.map((b) => (
+        <div key={b} className="relation" data-testid={`blocker-${b}`}>
+          <TicketLink id={b} ticket={all.find((t) => t.id === b)} />
+          <button className="relation-remove" aria-label={`Retirer ${b} des bloquants`} title="Retirer" onClick={() => props.onChange(props.value.filter((x) => x !== b))}>×</button>
+        </div>
+      ))}
+      <input className="relation-add" list={listId} aria-label="Ajouter un ticket bloquant" placeholder="Ajouter un ticket bloquant…"
+        value={query} disabled={full} spellCheck={false}
+        onChange={(e) => {
+          // A pick in the list gives its exact text: added at once.
+          const v = e.target.value
+          if (candidates.some((c) => candidateLabel(c) === v)) add(v)
+          else setQuery(v)
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); add(query) }
+          else if (e.key === 'Escape') setQuery('')
+        }} />
+      <datalist id={listId}>{candidates.map((c) => <option key={c.id} value={candidateLabel(c)} />)}</datalist>
+      {blocks.length > 0 && (
+        <>
+          <div className="subtasks-head"><h3>Bloque</h3></div>
+          {blocks.map((b) => <TicketLink key={b} id={b} ticket={all.find((t) => t.id === b)} />)}
+        </>
+      )}
     </section>
   )
 }

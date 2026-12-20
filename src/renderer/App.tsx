@@ -28,6 +28,8 @@ import { MockupsScreen } from './mockups/MockupsScreen'
 import { connectPr } from './pr/prStore'
 import { connectAfterMerge, connectAutoClosed, MergeOverlays } from './pr/MergePanel'
 import { PrScreen } from './pr/PrScreen'
+import { ReviewEntry, ReviewScreen } from './pr/ReviewScreen'
+import { connectReview } from './pr/reviewStore'
 import { basename, useApp, worktreeLabel } from './store'
 import { connectTickets } from './tickets/ticketStore'
 import { connectLinear } from './tickets/linearStore'
@@ -71,6 +73,7 @@ function Sidebar({ repo, workspace }: { repo: string; workspace: Workspace }): R
   return (
     <>
       <aside className="sidebar" aria-label="Worktrees" data-rail={rail ? 'true' : undefined} style={{ width: shown }}>
+        <ReviewEntry rail={rail} />
         <WorktreeList key={workspace.root} repo={repo} workspace={workspace} rail={rail} />
         <AccountFooter />
       </aside>
@@ -184,6 +187,7 @@ export function App(): React.JSX.Element {
   useEffect(() => connectLinear(), [])
   useEffect(() => connectMockups(), [])
   useEffect(() => connectPr(), [])
+  useEffect(() => connectReview(), [])
   useEffect(() => connectAfterMerge(), [])
   useEffect(() => connectAutoClosed(), [])
   useEffect(() => connectDeps(), [])
@@ -245,7 +249,9 @@ export function App(): React.JSX.Element {
         ) : repo && workspace ? (
           <>
             {!(view === 'code' && focus) && <Sidebar repo={repo} workspace={workspace} />}
-            <main className="main"><Main /></main>
+            {view === 'review'
+              ? <main className="main review-view"><ReviewScreen /></main>
+              : <main className="main"><Main /></main>}
           </>
         ) : (
           <main className="main"><Empty /></main>
