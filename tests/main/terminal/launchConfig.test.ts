@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { AppStore } from '../../../src/main/appStore'
 import { createWorktree } from '../../../src/main/git/worktrees'
-import { approveConfig, repoTrust } from '../../../src/main/repoTrust'
+import { approveConfig, approveLaunch, launchTrust, repoTrust } from '../../../src/main/repoTrust'
 import { launchConfig, readLaunchSettings, saveLaunchConfig } from '../../../src/main/terminal/launchConfig'
 import { isRepoNotTrusted } from '../../../src/shared/errors'
 import { createRepo, type TestRepo } from '../../helpers/repo'
@@ -134,5 +134,15 @@ test('the settings say whether the file shown was approved', async () => {
   await writeFileConfig(repo.path)
   expect((await readLaunchSettings(store, repo.path)).fileTrusted).toBe(false)
   await approveConfig(store, repo.path, (await repoTrust(store, repo.path)).configHash)
+  expect((await readLaunchSettings(store, repo.path)).fileTrusted).toBe(true)
+})
+
+test('a launch approval is enough for the file, and for the settings to call it approved', async () => {
+  await writeFileConfig(repo.path)
+  await mkdir(join(repo.path, '.claude'), { recursive: true })
+  await writeFile(join(repo.path, '.claude', 'settings.json'), JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] } }))
+  expect((await readLaunchSettings(store, repo.path)).fileTrusted).toBe(false)
+  await approveLaunch(store, repo.path, (await launchTrust(store, repo.path)).configHash)
+  expect((await launchConfig(store, repo.path)).services.map((s) => s.name)).toEqual(['web'])
   expect((await readLaunchSettings(store, repo.path)).fileTrusted).toBe(true)
 })

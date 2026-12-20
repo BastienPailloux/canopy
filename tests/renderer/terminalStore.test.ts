@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CanopyApi, TerminalInfo } from '../../src/shared/api'
 
 vi.mock('../../src/renderer/terminal/terminalViews', () => ({ disposeView: vi.fn(), noteExit: vi.fn(), writeToView: vi.fn() }))
-vi.mock('../../src/renderer/sessions/sessionStore', () => ({ askClaude: vi.fn(), confirmTrust: vi.fn(async () => true) }))
+vi.mock('../../src/renderer/sessions/sessionStore', () => ({ askClaude: vi.fn(), confirmTrust: vi.fn(async () => true), confirmLaunchTrust: vi.fn(async () => true) }))
 
-import { confirmTrust } from '../../src/renderer/sessions/sessionStore'
+import { confirmLaunchTrust, confirmTrust } from '../../src/renderer/sessions/sessionStore'
 import { closeTerminal, connectTerminals, runPrTest, testPR, useTerminals } from '../../src/renderer/terminal/terminalStore'
 import { RepoNotTrustedError } from '../../src/shared/errors'
 
@@ -138,8 +138,11 @@ describe('runPrTest', () => {
 
   it('a config not approved and refused: nothing runs', async () => {
     api.runSetup.mockRejectedValue(new RepoNotTrustedError())
-    vi.mocked(confirmTrust).mockResolvedValueOnce(false)
+    vi.mocked(confirmLaunchTrust).mockResolvedValueOnce(false)
     expect(await runPrTest(CWD, { onStep })).toEqual({ kind: 'refused' })
+    // The terminal asks only for its own commands: approving them must not cover what sessions load.
+    expect(confirmLaunchTrust).toHaveBeenCalledWith(CWD)
+    expect(confirmTrust).not.toHaveBeenCalled()
     expect(api.runSetup).toHaveBeenCalledTimes(1)
     expect(api.resumeServices).not.toHaveBeenCalled()
   })

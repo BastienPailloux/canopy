@@ -4,7 +4,7 @@ import type { CanopyApi } from '../../src/shared/api'
 import type { SessionSummary } from '../../src/shared/types'
 import { useApp } from '../../src/renderer/store'
 import {
-  answerPermission, askClaude, attachCapture, captureErrorOf, connectSessions, askClaudeInNewTab, closeActiveTabIfSafe, closeTab, composerDraftCount, ensureTab, modeFrom, interrupt, newTab, setMode, openSession, requestComposerFocus, sendWorkflow, setDraftDocuments, setDraftRecordings, setDraftText, submit, syncWorktree, useSessions, warmUp, type SessionTab
+  answerPermission, askClaude, confirmLaunchTrust, confirmTrust, attachCapture, captureErrorOf, connectSessions, askClaudeInNewTab, closeActiveTabIfSafe, closeTab, composerDraftCount, ensureTab, modeFrom, interrupt, newTab, setMode, openSession, requestComposerFocus, sendWorkflow, setDraftDocuments, setDraftRecordings, setDraftText, submit, syncWorktree, useSessions, warmUp, type SessionTab
 } from '../../src/renderer/sessions/sessionStore'
 
 const CWD = '/repo'
@@ -14,11 +14,12 @@ const HISTORY = [
   { type: 'assistant', uuid: 'b', session_id: 'past', parent_tool_use_id: null, message: { id: 'm1', content: [{ type: 'text', text: 'OK' }] } }
 ] as unknown as SessionMessage[]
 
-type Method = 'repoTrust' | 'trustRepo' | 'startSession' | 'stopSession' | 'sendToSession' | 'interruptSession' | 'resolvePermission'
+type Method = 'repoTrust' | 'trustRepo' | 'launchTrust' | 'trustLaunch' | 'startSession' | 'stopSession' | 'sendToSession' | 'interruptSession' | 'resolvePermission'
   | 'listSessions' | 'sessionHistory' | 'sessionCommands' | 'sessionModels' | 'setSessionMode'
 let api: Record<Method, ReturnType<typeof vi.fn>>
 
 const TRUSTED = { trusted: true, configHash: 'h', hooks: [], mcpServers: [], allowRules: [], apiKeyHelper: [], statusLine: [], env: [], settingsKeys: [], unknownFiles: [] }
+const LAUNCH = { repo: CWD, trusted: false, configHash: 'l1', setup: ['npm ci'], services: [], unknownFiles: [] }
 const REQUEST = { requestId: 'r1', localId: 'local-1', toolName: 'Bash', input: {}, canAlways: false, toolUseID: 't' }
 
 const tabs = (): SessionTab[] => Object.values(useSessions.getState().tabs)
@@ -33,6 +34,8 @@ beforeEach(() => {
   api = {
     repoTrust: vi.fn(async () => TRUSTED),
     trustRepo: vi.fn(async () => undefined),
+    launchTrust: vi.fn(async () => LAUNCH),
+    trustLaunch: vi.fn(async () => undefined),
     startSession: vi.fn(async () => 'local-1'),
     stopSession: vi.fn(async () => undefined),
     sendToSession: vi.fn(async () => undefined),
@@ -734,5 +737,49 @@ describe('events sent before the start returns', () => {
     handlers.get('session:message')?.({ localId: 'gone', msg: ASSISTANT })
     expect(useSessions.getState().tabs[id].transcript.items).toHaveLength(0)
     stop()
+  })
+})
+
+describe('confirmLaunchTrust', () => {
+  it('asks with the launch config, then approves only it: sessions keep their own approval', async () => {
+    const asking = confirmLaunchTrust(CWD)
+    await vi.waitFor(() => expect(useSessions.getState().trustPrompt).toMatchObject({ kind: 'launch', trust: LAUNCH }))
+    useSessions.getState().trustPrompt?.answer(true)
+    expect(await asking).toBe(true)
+    expect(api.trustLaunch).toHaveBeenCalledWith(CWD, 'l1')
+    expect(api.trustRepo).not.toHaveBeenCalled()
+    expect(useSessions.getState().trustPrompt).toBeNull()
+  })
+
+  it('a refusal approves nothing; an approved one asks nothing', async () => {
+    const asking = confirmLaunchTrust(CWD)
+    await vi.waitFor(() => expect(useSessions.getState().trustPrompt).not.toBeNull())
+    useSessions.getState().trustPrompt?.answer(false)
+    expect(await asking).toBe(false)
+    expect(api.trustLaunch).not.toHaveBeenCalled()
+    api.launchTrust.mockResolvedValueOnce({ ...LAUNCH, trusted: true })
+    expect(await confirmLaunchTrust(CWD)).toBe(true)
+    expect(useSessions.getState().trustPrompt).toBeNull()
+  })
+
+  it('a prompt shown over another refuses the first, which would otherwise never get an answer', async () => {
+    const launching = confirmLaunchTrust(CWD)
+    await vi.waitFor(() => expect(useSessions.getState().trustPrompt).toMatchObject({ kind: 'launch' }))
+    api.repoTrust.mockResolvedValueOnce({ ...TRUSTED, trusted: false })
+    const starting = confirmTrust(CWD)
+    expect(await launching).toBe(false)
+    expect(api.trustLaunch).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(useSessions.getState().trustPrompt).toMatchObject({ kind: 'session' }))
+    useSessions.getState().trustPrompt?.answer(true)
+    expect(await starting).toBe(true)
+    expect(useSessions.getState().trustPrompt).toBeNull()
+  })
+
+  it('the session prompt says it is one', async () => {
+    api.repoTrust.mockResolvedValueOnce({ ...TRUSTED, trusted: false })
+    const asking = confirmTrust(CWD)
+    await vi.waitFor(() => expect(useSessions.getState().trustPrompt).toMatchObject({ kind: 'session' }))
+    useSessions.getState().trustPrompt?.answer(false)
+    expect(await asking).toBe(false)
   })
 })

@@ -143,6 +143,16 @@ export interface RepoTrust extends RepoConfig {
   configHash: string
 }
 
+/** What the terminal would run at a worktree: `.canopy/config.json` alone, approved apart from what sessions load. */
+export interface LaunchTrust extends Pick<RepoConfig, 'setup' | 'services' | 'unknownFiles'> {
+  /** Main worktree root of the repo asked about. */
+  repo: string
+  /** Approved for the terminal, by a launch approval or a full one. */
+  trusted: boolean
+  /** Identifies the `.canopy/config.json` listed here, to approve with `trustLaunch`. */
+  configHash: string
+}
+
 export interface CanopyApi {
   /** Native folder picker. Resolves the opened folder (a repo root, or a parent of repos), or null if cancelled. Rejects if it holds no git repo. */
   openRepo(): Promise<string | null>
@@ -395,6 +405,10 @@ export interface CanopyApi {
   repoTrust(cwd: string): Promise<RepoTrust>
   /** Approves the config identified by `configHash` for all the worktrees of `cwd`'s repo. */
   trustRepo(cwd: string, configHash: string): Promise<void>
+  /** What the terminal would run at `cwd` (`.canopy/config.json` alone), and whether it may. */
+  launchTrust(cwd: string): Promise<LaunchTrust>
+  /** Approves the `.canopy/config.json` identified by `configHash` for the terminal, in all the worktrees of `cwd`'s repo. Sessions are not covered. */
+  trustLaunch(cwd: string, configHash: string): Promise<void>
   /**
    * Resolves the session's localId. Resuming a session already live resolves its existing localId.
    * Rejects with `REPO_NOT_TRUSTED` (see `isRepoNotTrusted`) unless the config at `cwd` was approved with `trustRepo`.

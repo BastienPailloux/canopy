@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { TerminalEvents, TerminalInfo } from '../../shared/api'
 import { isRepoNotTrusted } from '../../shared/errors'
-import { askClaude, confirmTrust } from '../sessions/sessionStore'
+import { askClaude, confirmLaunchTrust } from '../sessions/sessionStore'
 import { formatLogs } from './logs'
 import { disposeView, noteExit, writeToView } from './terminalViews'
 
@@ -98,13 +98,13 @@ class TrustRefused extends Error {
   constructor() { super("Dépôt non approuvé : rien n'a été lancé.") }
 }
 
-/** Scripts only run for an approved config: main refuses otherwise, and the usual dialog asks. */
+/** Scripts only run for an approved `.canopy/config.json`: main refuses otherwise, and the launch dialog asks for it alone. */
 async function withTrust<T>(cwd: string, call: () => Promise<T>): Promise<T> {
   try {
     return await call()
   } catch (e) {
     if (!isRepoNotTrusted(e)) throw e
-    if (!(await confirmTrust(cwd))) throw new TrustRefused()
+    if (!(await confirmLaunchTrust(cwd))) throw new TrustRefused()
     return call()
   }
 }

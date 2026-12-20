@@ -3,12 +3,13 @@ import { join } from 'node:path'
 import type { LaunchSettingsState } from '../../shared/api'
 import type { AppStore } from '../appStore'
 import { mainWorktreeRoot } from '../git/worktrees'
-import { isConfigTrusted, isWorktreeOf, requireTrustedRoot } from '../repoTrust'
+import { isLaunchTrusted, isWorktreeOf, requireLaunchTrustedRoot } from '../repoTrust'
 import { CONFIG_FILE, parseConfig, readConfig, validateConfig, type CanopyConfig } from './config'
 
 /**
  * What « Tester la PR » runs in `cwd`. The repo's setting wins: the user wrote it, so it needs no approval.
- * Otherwise `.canopy/config.json`, only if that exact config is approved, since its commands come with the branch (none declared: no approval);
+ * Otherwise `.canopy/config.json`, only if that exact file is approved for launch (or the whole config is), since its commands come
+ * with the branch (none declared: no approval). A launch approval says nothing of hooks and MCP servers: sessions ask for theirs;
  * approval is checked again after the read, as the file may change in between.
  */
 export async function launchConfig(store: AppStore, cwd: string): Promise<CanopyConfig> {
@@ -19,9 +20,9 @@ export async function launchConfig(store: AppStore, cwd: string): Promise<Canopy
   // Nothing declared runs nothing: no approval to ask for, « Tester » can say there is nothing to launch.
   const declared = await readConfig(cwd)
   if (declared.setup.length === 0 && declared.services.length === 0) return declared
-  await requireTrustedRoot(store, cwd)
+  await requireLaunchTrustedRoot(store, cwd)
   const config = await readConfig(cwd)
-  await requireTrustedRoot(store, cwd)
+  await requireLaunchTrustedRoot(store, cwd)
   return config
 }
 
@@ -57,7 +58,7 @@ export async function readLaunchSettings(store: AppStore, cwd: string): Promise<
   try {
     const file = parseConfig(raw)
     // Its commands come with the branch: the settings warn before they become the user's own setting.
-    return { saved, file, fileError: null, fileTrusted: await isConfigTrusted(store, root) }
+    return { saved, file, fileError: null, fileTrusted: await isLaunchTrusted(store, root) }
   } catch (err) {
     return { saved, file: null, fileError: (err as Error).message, fileTrusted: false }
   }
