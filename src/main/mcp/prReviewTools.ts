@@ -1,5 +1,5 @@
 import type { PermissionMode } from '@anthropic-ai/claude-agent-sdk'
-import { CLAUDE_SIGNATURE, isClaudeReply, isCopilot, type PrDetail, type PrSummary, type PrThread } from '../../shared/pr'
+import { CLAUDE_SIGNATURE, isCopilot, isViewerClaudeReply, type PrDetail, type PrSummary, type PrThread } from '../../shared/pr'
 import { dataNote, fenced, threadComments, threadLocation } from '../../shared/prText'
 import type { PrGateway } from '../github/gateway'
 import { refuseInPlanMode } from './canopyTools'
@@ -56,7 +56,8 @@ function threadText(pr: PrDetail, thread: PrThread, n: number): string {
 function reviewText(pr: PrDetail, review: { state: string; body: string }): string {
   const unresolved = pr.timeline.flatMap((i) => (i.kind === 'thread' && !i.thread.resolved ? [i.thread] : []))
   // Claude is told not to resolve threads: those it answered come back unresolved at every round.
-  const answered = unresolved.filter((t) => isClaudeReply(t.comments.at(-1)?.body ?? ''))
+  // Only the viewer's own comments: anyone can type the signature, Claude replies under the viewer's account.
+  const answered = unresolved.filter((t) => { const last = t.comments.at(-1); return last !== undefined && isViewerClaudeReply(last, pr.viewerLogin) })
   const threads = unresolved.filter((t) => !answered.includes(t))
   return [
     `Revue de Copilot soumise sur la PR #${pr.number} (${pr.url}) : ${review.state}.`,
