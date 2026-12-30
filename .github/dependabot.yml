@@ -1,11 +1,12 @@
 version: 2
 updates:
-  # PR titles « chore(deps): … » pass the pr-title check and trigger no release.
+  # PR titles « chore(deps): … » pass the pr-title check and trigger no release, except the Claude SDK
+  # (new models), renamed « fix(sessions): … » by sdk-pr-title.yml. Daily so new models come out fast.
   - package-ecosystem: npm
     directory: /
     target-branch: develop
     schedule:
-      interval: weekly
+      interval: daily
     open-pull-requests-limit: 5
     commit-message:
       prefix: chore

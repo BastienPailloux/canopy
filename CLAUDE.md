@@ -25,6 +25,8 @@ Les E2E tournent avec `CANOPY_HIDE_WINDOW=1` par défaut (fenêtre hors écran, 
 
 `.npmrc` impose `legacy-peer-deps=true` : ne pas le retirer.
 
+Les modèles proposés dans le compositeur viennent de `supportedModels()` du binaire Claude Code embarqué dans le SDK : un nouveau modèle demande une montée de `@anthropic-ai/claude-agent-sdk` et une release. Dependabot (npm, quotidien) l'ouvre et `sdk-pr-title.yml` la renomme en `fix(sessions): …` pour qu'elle publie une version.
+
 ## Architecture
 
 ```
@@ -36,8 +38,8 @@ src/
   shared/     types et contrats partagés main/renderer (aucune dépendance Electron ni DOM)
 tests/        miroir de src : main/, renderer/, scripts/, e2e/, helpers/
 scripts/release/  calcul de version et notes de release (exécuté en CI)
-scripts/ci/       vérifications de CI (titre de PR conventionnel)
-.github/          workflows ci, pr-title, codeql, release ; dependabot
+scripts/ci/       vérifications de CI (titre de PR conventionnel, renommage des PR du SDK Claude)
+.github/          workflows ci, pr-title, sdk-pr-title, codeql, release ; dependabot
 build/        icônes, entitlements, CLI `canopy` (shell script copié dans le bundle)
 ```
 
