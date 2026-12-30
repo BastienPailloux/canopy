@@ -1,0 +1,46 @@
+name: sdk-pr-title
+
+# New Claude models arrive with the SDK's embedded Claude Code: its Dependabot PRs are renamed
+# `fix(sessions): …` so that merging one publishes a release (`chore` would publish nothing).
+# pull_request_target for a token that can rename the PR: it checks out the base branch only,
+# never the PR's code, and reads the title through the environment.
+# synchronize/edited: Dependabot may reset the title when it updates the PR. Idempotent, and our own
+# rename (GITHUB_TOKEN) starts no workflow, so no loop.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited]
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  retitle:
+    name: retitle Claude SDK bump
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - id: title
+        run: node scripts/ci/retitle-sdk-pr.ts
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+
+      - if: steps.title.outputs.title != ''
+        run: gh pr edit "$PR_NUMBER" --repo "$REPO" --title "$TITLE"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          TITLE: ${{ steps.title.outputs.title }}

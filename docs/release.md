@@ -69,7 +69,7 @@ La création des tags `v*` reste ouverte : sur un dépôt personnel, GitHub Acti
 
 Aucun de ces workflows n'a de secret, et leur jeton est en lecture seule (sauf l'envoi des résultats CodeQL). Ils peuvent donc utiliser `github/codeql-action`, contrairement au workflow de release.
 
-Dependabot (`.github/dependabot.yml`) ouvre chaque semaine des PR vers `develop` pour npm et les actions, titrées `chore(deps): …` / `ci: …`. Il écrit toujours « Bump » avec une majuscule : pour ses PR (auteur `dependabot[bot]`), le check de titre tolère donc une description qui commence par une majuscule.
+Dependabot (`.github/dependabot.yml`) ouvre des PR vers `develop` pour npm (chaque jour) et les actions (chaque semaine), titrées `chore(deps): …` / `ci: …`. Exception : les nouveaux modèles Claude arrivent avec le binaire Claude Code embarqué dans `@anthropic-ai/claude-agent-sdk`, et une PR `chore` ne publierait rien. `sdk-pr-title.yml` (`pull_request_target`, sans checkout du code de la PR) renomme donc une montée de ce paquet par Dependabot en `fix(sessions): update the Claude Agent SDK to X.Y.Z for the latest models` (`scripts/ci/sdkPrTitle.ts`, à l'ouverture et à chaque mise à jour de la PR, Dependabot pouvant remettre son titre) : la merger publie un patch. Ce renommage, fait avec `GITHUB_TOKEN`, ne relance pas `pr-title` ; le nouveau titre est valide par construction (testé). Dependabot écrit toujours « Bump » avec une majuscule : pour ses PR (auteur `dependabot[bot]`), le check de titre tolère donc une description qui commence par une majuscule.
 
 Pour rendre ces checks bloquants : ruleset `develop` > Require status checks to pass > ajouter les cinq noms de checks ci-dessus, et cocher « Require branches to be up to date before merging ».
 
